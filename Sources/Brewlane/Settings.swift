@@ -125,9 +125,20 @@ import BrewlaneCore
         LaneSection(title:"Software Update") {
             LaneToggle(title:"Automatically check for updates",value:$model.autoApp)
             Divider()
-            setting("Current version") { Text(Model.version).foregroundStyle(.secondary) }
-            Text(model.appUpdateStatus).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            Button("Check for Updates") { Task { await model.checkApp(manual:true) } }.disabled(model.checkingApp)
+            // Use natural text heights here rather than the generic 32-point
+            // settings row. The smaller text-to-text gap balances font leading
+            // against the text-to-button gap, for roughly 8-point visible gaps.
+            VStack(alignment:.leading,spacing:Metrics.gap) {
+                VStack(alignment:.leading,spacing:6) {
+                    HStack(spacing:Metrics.gap) {
+                        Text("Current version")
+                        Spacer()
+                        Text(Model.version).foregroundStyle(.secondary)
+                    }
+                    Text(model.appUpdateStatus).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
+                Button("Check for Updates") { AppController.current?.requestManualAppUpdate() }.disabled(model.checkingApp)
+            }.padding(.top,Metrics.gap)
         }
     }
 
@@ -204,11 +215,6 @@ import BrewlaneCore
                             } else { model.error="Enter an HTTP(S) proxy URL without credentials."; AppController.current?.openMain() }
                         }.disabled(model.busy || proxyMode != "Custom")
                     }
-                    Text("HTTP(S) proxy without credentials or PAC.").foregroundStyle(.secondary)
-                } else if proxyMode == "System" {
-                    Text("Use macOS static system proxy settings. PAC is not supported.").foregroundStyle(.secondary)
-                } else {
-                    Text("Use inherited environment proxy settings.").foregroundStyle(.secondary)
                 }
             }
         }

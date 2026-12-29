@@ -26,6 +26,10 @@ def write_layout(root):
             'ShowTabView': False, 'PreviewPaneVisibility': False,
             'SidebarWidth': 0,
         }
+        # Finder's picture-background records accompany the icon-view plist.
+        # Use the same volume-relative file alias in both representations.
+        store['.']['BKGD'] = ('blob', struct.pack('>4sII', b'PctB', len(alias), 0))
+        store['.']['pict'] = ('blob', alias)
         store['.']['icvp'] = {
             'viewOptionsVersion': 1, 'backgroundType': 2,
             'backgroundImageAlias': alias,
@@ -63,7 +67,17 @@ def verify_layout(root):
         view = store['.']['icvp']
         require(view['iconSize'] == ICON_SIZE and view['textSize'] == LABEL_SIZE and view['arrangeBy'] == 'none', 'Invalid icon view settings')
         require(view['backgroundType'] == 2 and bool(view['backgroundImageAlias']), 'Missing background alias')
-        Alias.from_bytes(view['backgroundImageAlias'])
+        alias_bytes = view['backgroundImageAlias']
+        background_type, background_record = store['.']['BKGD']
+        picture_type, picture_alias = store['.']['pict']
+        require(background_type in ('blob', b'blob') and background_record == struct.pack('>4sII', b'PctB', len(alias_bytes), 0), 'Invalid picture background record')
+        require(picture_type in ('blob', b'blob') and picture_alias == alias_bytes, 'Inconsistent background aliases')
+        saved = Alias.from_bytes(alias_bytes)
+        current = Alias.for_file(str(root / BACKGROUND))
+        require(saved.target.filename == current.target.filename and
+                saved.target.cnid == current.target.cnid and
+                saved.target.posix_path == current.target.posix_path and
+                saved.volume.name == current.volume.name, 'Background alias points outside the mounted image')
     print('Finder layout, app and Applications shortcut verified.')
 
 

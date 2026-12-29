@@ -1,4 +1,14 @@
-# Validation — Brewlane 0.1.14
+# Validation — Brewlane 0.1.16
+
+## v0.1.16
+
+- Baseline: exact delivered revised v0.1.14 patch, verified against the saved patch.
+- Static validation, clean incremental patch application and workflow shell checks performed locally.
+- Native acceptance (not run here): compare the Software Update text/button gaps with the approved preview in both themes, including a long error/status message. Confirm the version row has no 32-point minimum height, the button remains 30 points high and the toggle/divider stay unchanged. Select System, Inherited and Custom proxy modes; confirm descriptions are absent, the Custom field and Apply remain, invalid input still reports an error, and valid settings still persist.
+- Startup update check is the only automatic application check; existing Homebrew update scheduling and startup reminder cooldown are preserved. Test startup notice, Settings opened while checking, manual newer/current/error responses, Escape and Close, and no duplicate card. CI smoke launch constructs and closes the manual dialog without a live release request.
+- DMG: retain the 600×346 artwork and icon locations. Add the picture-background records, verify their shared alias target on a second mount path and verify final TIFF bytes. CI checks heading/footer ink in both artwork resolutions. Finder visual rendering and the root cause of the screenshot's blank background cannot be confirmed on Linux.
+- Cask: measure the exact SwiftUI shippingbox glyph at both sizes; compare visible widths, heights and stroke on macOS.
+- Swift compilation, XCTest, exact visual spacing, icon measurements, dialog behavior and DMG packaging remain unverified locally.
 
 ## v0.1.14
 

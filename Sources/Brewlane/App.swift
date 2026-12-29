@@ -64,14 +64,13 @@ private struct CaskIconGeometry {
 
     @MainActor private static func measure(size:CGFloat) -> Self {
         let fallback = Self(widthFraction:0.94,heightFraction:0.94,strokeFraction:0.085)
-        guard let symbol = NSImage(systemSymbolName:"shippingbox",accessibilityDescription:nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize:size,weight:.regular)),
-              symbol.size.width > 0, symbol.size.height > 0,
-              symbol.size.width.isFinite, symbol.size.height.isFinite else { return fallback }
-        // Oversample so the alpha bounds and straight-side stroke are measured
-        // to sub-point precision, independent of the display's backing scale.
-        let width = Int(ceil(symbol.size.width * 8))
-        let height = Int(ceil(symbol.size.height * 8))
+        // Use the identical SwiftUI glyph and font that the row actually
+        // displays. AppKit's symbol layout box has different proportions.
+        let renderer = ImageRenderer(content:Image(systemName:"shippingbox")
+            .font(.system(size:size)).foregroundStyle(Color.black))
+        renderer.scale = 8
+        guard let glyph = renderer.cgImage else { return fallback }
+        let width = glyph.width, height = glyph.height
         guard width > 0, height > 0, width <= 512, height <= 512 else { return fallback }
         var pixels = [UInt8](repeating:0,count:width*height*4)
         return pixels.withUnsafeMutableBytes { (bytes:UnsafeMutableRawBufferPointer) -> Self in
@@ -80,10 +79,7 @@ private struct CaskIconGeometry {
                                          space:CGColorSpaceCreateDeviceRGB(),
                                          bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
             else { return fallback }
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = NSGraphicsContext(cgContext:bitmap,flipped:false)
-            symbol.draw(in:NSRect(x:0,y:0,width:CGFloat(width),height:CGFloat(height)))
-            NSGraphicsContext.restoreGraphicsState()
+            bitmap.draw(glyph,in:CGRect(x:0,y:0,width:CGFloat(width),height:CGFloat(height)))
             bitmap.flush()
 
             func alpha(_ x:Int,_ y:Int) -> UInt8 { bytes[(y*width+x)*4+3] }
@@ -241,7 +237,7 @@ private struct CaskIconGeometry {
                     // Overlay only the content pane, not the status bar. It does not
                     // participate in the main layout or change the package list size.
                     .overlay(alignment:.bottomTrailing) {
-                        if let release = model.release {
+                        if !model.settingsOpen, let release = model.release {
                             AppUpdateNotice(release:release) { model.release = nil }
                                 .padding(.trailing,AppUpdateNotice.edge)
                                 .padding(.bottom,AppUpdateNotice.edge)
@@ -553,7 +549,7 @@ private struct CaskIconGeometry {
                 VStack(alignment:.leading,spacing:Metrics.margin) {
                     LaneSection(title:"Storage") {
                         let parts = model.storage.components(separatedBy:"\n")
-                        maintenanceRow("Download cache",detail:model.storage.isEmpty ? "Refresh to calculate download cache" : parts.first ?? "",button:"Review All Cache and Old Versions") { Task { await model.previewCleanup("cache") } }
+                        maintenanceRow("Download cache",detail:model.storage.isEmpty ? "Refresh to calculate download cache" : parts.first ?? "",button:"Review Full Cleanup") { Task { await model.previewCleanup("cache") } }
                         if parts.count > 1 { Text(parts[1]).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
                         Divider()
                         maintenanceRow("Old versions and cache",button:"Review Standard Cleanup") { Task { await model.previewCleanup("cleanup") } }
@@ -709,14 +705,51 @@ private struct CaskIconGeometry {
 }
 
 private struct UpdateDownloadStyle: ButtonStyle {
+    var height: CGFloat = 36
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size:13,weight:.semibold))
             .foregroundStyle(Color.laneBackground)
             .padding(.horizontal,12)
-            .frame(height:36)
+            .frame(height:height)
             .background(Color.primary.opacity(configuration.isPressed ? 0.78 : 0.90),
                         in:RoundedRectangle(cornerRadius:8))
             .contentShape(RoundedRectangle(cornerRadius:8))
+    }
+}
+
+
+// Only a successful manual check that finds a newer release opens this dialog.
+@MainActor struct ManualAppUpdateDialog: View {
+    let release: Release
+    let close: () -> Void
+
+    var body: some View {
+        let version = release.tag_name.hasPrefix("v") ? String(release.tag_name.dropFirst()) : release.tag_name
+        VStack(alignment:.leading,spacing:12) {
+            Text("Update Available").font(.system(size:18,weight:.semibold))
+            Text("Brewlane \(version) is now available.")
+            Text("Current version: \(Model.version)").foregroundStyle(.secondary)
+            Spacer(minLength:0)
+            Divider()
+            HStack(spacing:Metrics.gap) {
+                Button {
+                    NSWorkspace.shared.open(URL(string:"https://github.com/sysctrladm/brewlane/releases")!)
+                } label: {
+                    Text("Release Notes").underline()
+                }.buttonStyle(.plain).accessibilityAddTraits(.isLink)
+                Spacer()
+                Button("Close",action:close).buttonStyle(LaneButtonStyle()).keyboardShortcut(.cancelAction)
+                Button("Download") {
+                    if NSWorkspace.shared.open(URL(string:"https://github.com/sysctrladm/brewlane/releases/latest")!) { close() }
+                }.buttonStyle(UpdateDownloadStyle(height:Metrics.control)).keyboardShortcut(.defaultAction)
+            }
+        }
+        .font(.system(size:Metrics.font))
+        .padding(Metrics.margin)
+        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
+        .background(Color.laneBackground)
+        .tint(.primary)
+        .onExitCommand(perform:close)
     }
 }

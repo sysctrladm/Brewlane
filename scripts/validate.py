@@ -56,6 +56,9 @@ assert 'heightFraction:CGFloat(inkHeight)/CGFloat(height)' in app
 assert 'strokeFraction:stroke' in app
 assert 'let dividerY = bounds.minY + bounds.height * 0.25' in app
 assert 'context.stroke(outline,with:.color(.secondary)' in app
+assert 'ImageRenderer(content:Image(systemName:"shippingbox")' in app
+assert 'renderer.scale = 8' in app
+assert 'bitmap.draw(glyph,in:CGRect' in app
 assert 'Text("Notes")' not in app and 'model.note(' not in app
 assert 'notes = read("notes.json"' in model
 assert 'forResource:"IconLight",withExtension:"png"' in model
@@ -63,6 +66,21 @@ assert 'syncIcon(' not in launcher and 'syncIcon(' not in app
 assert 'model.applyDockIcon()' in launcher
 assert 'items:inspectorMenuItems(p)' in app and 'Button("Copy Brew Command")' in app
 assert f'?? "{version}"' in model
+assert 'button:"Review Full Cleanup"' in app
+assert 'button:"Review All Cache and Old Versions"' not in app
+assert 'model.previewCleanup("cache")' in app
+# Guard distinct startup and manual application checks and Finder image metadata.
+assert model.count('checkApp(manual:false)') == 1
+assert 'lastAppCheck' not in model
+assert 'if manual { release = nil }' in model and 'return found' in model
+assert 'if !model.settingsOpen, let release = model.release' in app
+assert 'struct ManualAppUpdateDialog: View' in app
+assert 'guard let found = await model.checkApp(manual:true)' in launcher
+assert 'settingsWindow === parent' in launcher and 'closeManualAppUpdate()' in launcher
+assert "store['.']['BKGD'] = ('blob', struct.pack('>4sII', b'PctB', len(alias), 0))" in layout
+assert "store['.']['pict'] = ('blob', alias)" in layout
+assert 'saved.target.cnid == current.target.cnid' in layout
+assert 'final-mount' in package and 'cmp "$work/stage/.background.tiff" "$mount_dir/.background.tiff"' in package
 # Guard the approved popup geometry and overlay placement.
 assert 'if let release = model.release { notice(release); Divider() }' not in app
 assert 'func notice(' not in app
@@ -114,6 +132,20 @@ assert 'Button("Browse")' in homebrew and 'Button("Browse…")' not in homebrew
 assert 'model.setPath(url.path)' in homebrew and 'model.setPath(path)' in homebrew
 assert 'confirmation:String? = nil' in controls
 assert 'accessibilityValue(menuAccessibilityValue)' in controls
+# Software Update optical spacing and description-free Proxy section.
+software_update = settings.split('private var softwareUpdatePreferences:',1)[1].split('private var packageUpdatePreferences:',1)[0]
+assert 'VStack(alignment:.leading,spacing:Metrics.gap)' in software_update
+assert 'VStack(alignment:.leading,spacing:6)' in software_update
+assert 'setting("Current version")' not in software_update
+assert 'Text("Current version")' in software_update and 'Text(Model.version)' in software_update
+assert 'Text(model.appUpdateStatus)' in software_update
+assert 'Button("Check for Updates") { AppController.current?.requestManualAppUpdate() }.disabled(model.checkingApp)' in software_update
+proxy_section = settings.split('LaneSection(title:"Proxy")',1)[1].split('private var shortcutsPage:',1)[0]
+assert 'Use macOS static system proxy settings.' not in proxy_section
+assert 'Use inherited environment proxy settings.' not in proxy_section
+assert 'HTTP(S) proxy without credentials or PAC.' not in proxy_section
+assert 'if proxyMode == "Custom" {' in proxy_section and 'Button("Apply")' in proxy_section
+assert 'Enter an HTTP(S) proxy URL without credentials.' in proxy_section
 assert 'class FlatMenuPanel: NSPanel' in controls
 assert '.popover(' not in controls and 'LaneFrame(selected:expanded)' not in controls
 assert 'let width = min(trigger.width,visible.width)' in controls

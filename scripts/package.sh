@@ -54,11 +54,13 @@ sync
 detach_image
 hdiutil convert "$work/writable.dmg" -format UDZO -ov -o "$work/Brewlane-Universal.dmg"
 hdiutil verify "$work/Brewlane-Universal.dmg"
-# Re-mount the final compressed image to verify the published contents, not just staging.
+# Re-mount at a different path to check the background alias travels with the image.
+mount_dir="$work/final-mount"
 mkdir -p "$mount_dir"
 hdiutil attach "$work/Brewlane-Universal.dmg" -readonly -nobrowse -noautoopen -owners off -mountpoint "$mount_dir"
 mounted=1
 "$py" scripts/layout.py verify "$mount_dir"
+cmp "$work/stage/.background.tiff" "$mount_dir/.background.tiff"
 codesign --verify --strict --verbose=2 "$mount_dir/Brewlane.app"
 lipo "$mount_dir/Brewlane.app/Contents/MacOS/Brewlane" -verify_arch arm64 x86_64
 detach_image

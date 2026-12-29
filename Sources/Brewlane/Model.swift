@@ -42,7 +42,7 @@ struct Plan: Identifiable {
     var reviewedCleanup = false
 }
 @MainActor final class Model: ObservableObject {
-    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.14"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.16"
     @Published var page: Page = .installed
     @Published var inventory: [PackageItem] = []
     @Published var catalog: [PackageItem] = []
@@ -107,7 +107,6 @@ struct Plan: Identifiable {
     @Published var launchAtLogin: Bool
     private let defaults = UserDefaults.standard
     private var started = false
-    private var lastAppCheck = Date.distantPast
     private var lastPackageCheck = Date.distantPast
     private let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Brewlane", isDirectory: true)
     var paths: [String] { Array(Set(BrewRunner.detected() + (path.isEmpty ? [] : [path]))).sorted() }
@@ -231,7 +230,6 @@ struct Plan: Identifiable {
         if let p = pendingManagement { pendingManagement = nil; let installation = path; if page == p { Task { if path == installation && page == p { await loadManagement(p) } } } }
     }
     func tick() async {
-        if autoApp && Date().timeIntervalSince(lastAppCheck) >= 86400 { await checkApp(manual:false) }
         if !path.isEmpty && interval > 0 && Date().timeIntervalSince(lastPackageCheck) >= Double(interval)*3600 { await refresh(updateMetadata:true) }
     }
     private func inventoryRefresh(_ r: BrewRunner) async throws -> Bool {
@@ -492,25 +490,33 @@ struct Plan: Identifiable {
         finishWork()
         if plan == nil { await loadManagement(page) }
     }
-    func checkApp(manual: Bool) async {
-        guard !checkingApp else { return }; checkingApp = true; appUpdateStatus = "Checking for updates…"; lastAppCheck = Date(); defer { checkingApp = false }
+    @discardableResult
+    func checkApp(manual: Bool) async -> Release? {
+        guard !checkingApp else { return nil }
+        if manual { release = nil }
+        checkingApp = true; appUpdateStatus = "Checking for updates…"; defer { checkingApp = false }
         do {
             let url = URL(string:"https://api.github.com/repos/sysctrladm/brewlane/releases/latest")!
             var req = URLRequest(url:url,timeoutInterval:15); req.setValue("application/vnd.github+json",forHTTPHeaderField:"Accept")
             let (data,response) = try await URLSession.shared.data(for:req)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
             let found = try JSONDecoder().decode(Release.self,from:data)
-            guard manual || autoApp else { appUpdateStatus = "Automatic checking disabled"; return }
+            guard manual || autoApp else { appUpdateStatus = "Automatic checking disabled"; return nil }
             if !found.prerelease && !found.draft && BrewParser.newer(found.tag_name,than:Self.version) {
                 appUpdateStatus = "Brewlane "+found.tag_name+" is available."
+                if manual {
+                    record("Application update checked",true)
+                    return found
+                }
                 let version = defaults.string(forKey:"noticeVersion")
                 let when = defaults.object(forKey:"noticeTime") as? Date ?? .distantPast
-                if manual || version != found.tag_name || Date().timeIntervalSince(when) >= 86400 {
+                if version != found.tag_name || Date().timeIntervalSince(when) >= 86400 {
                     release = found; defaults.set(found.tag_name,forKey:"noticeVersion"); defaults.set(Date(),forKey:"noticeTime")
                 }
             } else { appUpdateStatus = "You’re using the latest version."; release = nil }
             record("Application update checked",true)
         } catch { appUpdateStatus = "Could not check for updates. "+error.localizedDescription; record("Application update check failed",false) }
+        return nil
     }
     func bundle(importing: Bool) {
         guard !busy, plan == nil else { return }

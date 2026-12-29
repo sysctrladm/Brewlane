@@ -35,6 +35,23 @@ func render(scale:Int,name:String) throws {
     line("macOS 14+ · Apple Silicon & Intel",topY:267,size:10.5,weight:.medium,color:secondary)
     line("Designed for your Mac.",topY:284,size:9.5,weight:.regular,color:NSColor(white:0.46,alpha:1))
     NSGraphicsContext.restoreGraphicsState()
+    // Detect missing/transparent artwork in the headless CI renderer. The
+    // gradient itself is light; the heading and footer contain dark pixels.
+    func hasDarkInk(top: Int, bottom: Int) -> Bool {
+        for y in (top*scale)..<(bottom*scale) {
+            for x in (width*scale/4)..<(width*scale*3/4) {
+                if let pixel = bitmap.colorAt(x:x,y:y)?.usingColorSpace(.deviceRGB),
+                   pixel.alphaComponent > 0.9,
+                   max(pixel.redComponent,max(pixel.greenComponent,pixel.blueComponent)) < 0.65 {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+    guard hasDarkInk(top:20,bottom:85), hasDarkInk(top:255,bottom:305),
+          let corner = bitmap.colorAt(x:0,y:0), corner.alphaComponent > 0.9
+    else { throw CocoaError(.fileWriteUnknown) }
     // PNG pixel sizes remain 1x and 2x; tiffutil records Finder's resolution variants.
     guard let data = bitmap.representation(using:.png,properties:[:]) else { throw CocoaError(.fileWriteUnknown) }
     try data.write(to:URL(fileURLWithPath:directory).appendingPathComponent(name))

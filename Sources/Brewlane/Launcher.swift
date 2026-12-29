@@ -20,6 +20,7 @@ import Darwin
     private let model = Model()
     private var mainWindow: NSWindow?
     private var settingsWindow: NSWindow?
+    private var manualUpdateWindow: NSWindow?
     private var shortcutMonitor: Any?
     private var shortcutItems: [ShortcutAction:NSMenuItem] = [:]
     private var statusItem: NSStatusItem?
@@ -54,6 +55,11 @@ import Darwin
             // Exercise real main/settings/about hosting views and native menu construction.
             openSettings(); openAbout()
             closeSettings(); openSettings(); openAbout()
+            guard let parent = settingsWindow else { exit(1) }
+            presentManualAppUpdate(Release(tag_name:"v99.0.0",draft:false,prerelease:false,html_url:"https://github.com/sysctrladm/brewlane/releases"),parent:parent)
+            guard manualUpdateWindow?.isVisible == true, parent.ignoresMouseEvents else { exit(1) }
+            closeManualAppUpdate()
+            guard manualUpdateWindow == nil, !parent.ignoresMouseEvents else { exit(1) }
             Task {
                 await model.start(verification:true)
                 try? await Task.sleep(nanoseconds:5_000_000_000)
@@ -92,6 +98,7 @@ import Darwin
         NSApp.activate(ignoringOtherApps:true)
     }
     @objc func openMain() {
+        if let panel = manualUpdateWindow { show(panel); return }
         if mainWindow == nil {
             let w = window("Brewlane",size:NSSize(width:1060,height:640),resizable:true,view:MainView(model:model).frame(minWidth:850,minHeight:520))
             w.contentMinSize = NSSize(width:850,height:520)
@@ -103,6 +110,7 @@ import Darwin
     @objc func openSettings() { presentSettings(section:"General") }
     @objc func openAbout() { presentSettings(section:"About") }
     private func presentSettings(section: String) {
+        if let panel = manualUpdateWindow { show(panel); return }
         guard model.plan == nil else { return }
         cancelShortcutCapture()
         model.settingsSection = section
@@ -124,6 +132,7 @@ import Darwin
         show(panel)
     }
     @objc func closeSettings() {
+        if let panel = manualUpdateWindow { show(panel); return }
         if let panel = settingsWindow, panel.attachedSheet != nil { return }
         cancelShortcutCapture()
         if let panel = settingsWindow {
@@ -135,6 +144,7 @@ import Darwin
         show(mainWindow)
     }
     @objc private func closeWindow() {
+        if manualUpdateWindow != nil { closeManualAppUpdate(); return }
         if settingsWindow?.isVisible == true { closeSettings() }
         else { mainWindow?.performClose(nil) }
     }
@@ -158,7 +168,45 @@ import Darwin
     }
     @objc private func refresh() { NotificationCenter.default.post(name:.brewRefresh,object:nil) }
     @objc private func search() { openMain(); NotificationCenter.default.post(name:.brewSearch,object:nil) }
-    @objc private func appUpdates() { presentSettings(section:"General"); Task { await model.checkApp(manual:true) } }
+    @objc private func appUpdates() { presentSettings(section:"General"); requestManualAppUpdate() }
+
+    func requestManualAppUpdate() {
+        if let panel = manualUpdateWindow { show(panel); return }
+        guard !model.checkingApp, let parent = settingsWindow, parent.isVisible else { return }
+        Task {
+            guard let found = await model.checkApp(manual:true),
+                  settingsWindow === parent, parent.isVisible, parent.attachedSheet == nil,
+                  manualUpdateWindow == nil else { return }
+            presentManualAppUpdate(found,parent:parent)
+        }
+    }
+
+    private func presentManualAppUpdate(_ release: Release,parent:NSWindow) {
+        cancelShortcutCapture()
+        let size = NSSize(width:440,height:180)
+        let panel = ManualUpdatePanel(contentRect:NSRect(origin:.zero,size:size),styleMask:[.borderless],backing:.buffered,defer:false)
+        panel.isReleasedWhenClosed = false
+        panel.isOpaque = false
+        panel.hasShadow = true
+        panel.backgroundColor = .clear
+        panel.contentView = NSHostingView(rootView:ManualAppUpdateDialog(release:release,close:{ [weak self] in
+            self?.closeManualAppUpdate()
+        }).frame(width:size.width,height:size.height).clipShape(RoundedRectangle(cornerRadius:10)))
+        panel.setFrameOrigin(NSPoint(x:parent.frame.midX-size.width/2,y:parent.frame.midY-size.height/2))
+        manualUpdateWindow = panel
+        parent.addChildWindow(panel,ordered:.above)
+        parent.ignoresMouseEvents = true
+        show(panel)
+    }
+
+    func closeManualAppUpdate() {
+        guard let panel = manualUpdateWindow else { return }
+        settingsWindow?.removeChildWindow(panel)
+        panel.orderOut(nil)
+        manualUpdateWindow = nil
+        settingsWindow?.ignoresMouseEvents = false
+        if let parent = settingsWindow, parent.isVisible { show(parent) }
+    }
     @objc private func packageUpdates() { model.page = .updates; openMain(); Task { await model.refresh(updateMetadata:true) } }
     @objc private func reviewUpdates() { model.page = .updates; openMain() }
     @objc private func page(_ sender: NSMenuItem) { if let p = Page(rawValue:sender.title) { model.page = p; openMain() } }
@@ -170,6 +218,7 @@ import Darwin
     }
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let action = menuItem.action else { return true }
+        if action == #selector(appUpdates) { return !model.checkingApp && model.plan == nil }
         if settingsWindow?.isVisible == true && [#selector(refresh),#selector(search),#selector(packageUpdates),#selector(reviewUpdates),#selector(importFile),#selector(exportFile),#selector(page(_:))].contains(action) { return false }
         return ![ #selector(refresh), #selector(packageUpdates), #selector(importFile), #selector(exportFile) ].contains(action) || (!model.busy && model.plan == nil && !model.path.isEmpty)
     }
@@ -216,6 +265,11 @@ private final class SettingsPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     override func cancelOperation(_ sender: Any?) { AppController.current?.closeSettings() }
+}
+private final class ManualUpdatePanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+    override func cancelOperation(_ sender: Any?) { AppController.current?.closeManualAppUpdate() }
 }
 extension Notification.Name {
     static let brewRefresh = Notification.Name("BrewlaneRefresh")

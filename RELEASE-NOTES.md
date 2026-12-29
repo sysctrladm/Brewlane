@@ -1,3 +1,13 @@
+# Brewlane v0.1.16
+
+- Show the existing in-window update notification only after the startup check. Manual checks show a centered dialog only for an available update; current-version and error results remain inline in Settings. Keep package update scheduling unchanged.
+- Match Cask visible bounds and stroke to the unchanged SwiftUI Formulae symbol, using the same rendered glyph rather than AppKit symbol dimensions.
+- Preserve the branded installer art and dimensions; add matching Finder picture-background records and check their target and artwork in the final mounted image.
+
+- Shorten the full cleanup review button label to “Review Full Cleanup” without changing the action, preview, confirmation or button dimensions.
+- Software Update settings: use natural text-row heights and compact, optically balanced spacing between Current version, the update status and Check for Updates. Preserve the toggle, divider, typography, section margins and 30-point button height.
+- Remove descriptive text below the Proxy mode selector in all modes. Preserve the mode choices, custom address field, Apply action, validation and saved settings.
+
 # Brewlane v0.1.14
 
 - Homebrew Settings: inset the executable label by 4 points, replace the separate Detected label with a monochrome checkmark inside the selected executable field, and rename Browse… to Browse.
