@@ -98,7 +98,7 @@ final class CoreTests: XCTestCase {
         let a = PackageItem(token:"vendor/repo/tool",name:"tool",kind:.formula)
         let b = PackageItem(token:"tool",name:"tool",kind:.cask)
         let c = PackageItem(token:"tool",name:"tool",kind:.formula)
-        let result = BrewParser.mergeInstalled([a],[b,c,b])
+        let result = BrewParser.mergeInstalled([a],listed:[b,c,b])
         XCTAssertEqual(Set(result.map(\.id)),Set([a.id,b.id]))
         XCTAssertEqual(result.count,2)
     }
