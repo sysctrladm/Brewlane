@@ -46,7 +46,7 @@ Create an empty GitHub repository named `sysctrladm/brewlane`, without initializ
 ```sh
 git init -b main
 git add .
-git commit -m "Brewlane v0.1.2"
+git commit -m "Brewlane v0.1.4"
 git remote add origin https://github.com/sysctrladm/brewlane.git
 git push -u origin main
 ```

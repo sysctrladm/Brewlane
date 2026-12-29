@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 let directory = CommandLine.arguments[1]
-let width = 600, height = 306
+let width = 600, height = 346
 try FileManager.default.createDirectory(atPath:directory,withIntermediateDirectories:true)
 func render(scale:Int,name:String) throws {
     guard let bitmap = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:width*scale,pixelsHigh:height*scale,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0),
@@ -30,7 +30,7 @@ func render(scale:Int,name:String) throws {
     arrow.move(to:NSPoint(x:322,y:y+13)); arrow.line(to:NSPoint(x:335,y:y)); arrow.line(to:NSPoint(x:322,y:y-13))
     arrow.lineWidth=2.2; arrow.lineCapStyle = .round; arrow.lineJoinStyle = .round
     NSColor(white:0.61,alpha:1).setStroke(); arrow.stroke()
-    let rule = NSBezierPath(); rule.move(to:NSPoint(x:242,y:52)); rule.line(to:NSPoint(x:358,y:52))
+    let rule = NSBezierPath(); rule.move(to:NSPoint(x:242,y:92)); rule.line(to:NSPoint(x:358,y:92))
     rule.lineWidth=0.8; NSColor(white:0.79,alpha:1).setStroke(); rule.stroke()
     line("macOS 14+ · Apple Silicon & Intel",topY:267,size:10.5,weight:.medium,color:secondary)
     line("Designed for your Mac.",topY:284,size:9.5,weight:.regular,color:NSColor(white:0.46,alpha:1))

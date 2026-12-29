@@ -68,6 +68,8 @@ import BrewlaneCore
                     Text(section).font(.system(size:18,weight:.semibold)).padding(Metrics.margin)
                     Divider()
                     ScrollView { selectedPage.padding(Metrics.margin) }
+                        .id(section)
+                        .defaultScrollAnchor(.top)
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }
             Divider()
@@ -156,12 +158,30 @@ import BrewlaneCore
     private var homebrewPage: some View {
         VStack(alignment:.leading,spacing:Metrics.margin) {
             LaneSection(title:"Installation") {
-                Text(model.path.isEmpty ? "Not found" : model.path).textSelection(.enabled).foregroundStyle(.secondary)
-                Button("Choose Homebrew…") {
-                    let p = NSOpenPanel(); p.canChooseDirectories=false; p.canChooseFiles=true
-                    if p.runModal() == .OK, let url = p.url { model.setPath(url.path) }
-                }.disabled(model.busy)
-                ForEach(model.paths,id:\.self) { path in Button(path) { model.setPath(path) }.disabled(model.busy || path == model.path) }
+                HStack {
+                    Text("Homebrew executable")
+                    Spacer()
+                    if !model.path.isEmpty && FileManager.default.isExecutableFile(atPath:model.path) { Text("Detected").foregroundStyle(.secondary) }
+                }
+                HStack(spacing:Metrics.gap) {
+                    if model.paths.count > 1 {
+                        LaneMenu(title:model.path.isEmpty ? "Not found" : model.path,fullWidth:true) {
+                            ForEach(model.paths,id:\.self) { path in
+                                Button(path) { model.setPath(path) }.disabled(path == model.path)
+                            }
+                        }.disabled(model.busy).help(model.path)
+                    } else {
+                        Text(model.path.isEmpty ? "Not found" : model.path)
+                            .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                            .padding(.horizontal,10).frame(height:Metrics.control)
+                            .frame(maxWidth:.infinity,alignment:.leading).modifier(LaneFrame())
+                            .help(model.path)
+                    }
+                    Button("Browse…") {
+                        let p = NSOpenPanel(); p.canChooseDirectories=false; p.canChooseFiles=true
+                        if p.runModal() == .OK, let url = p.url { model.setPath(url.path) }
+                    }.disabled(model.busy)
+                }
             }
             LaneSection(title:"Proxy") {
                 setting("Mode") {
@@ -173,15 +193,21 @@ import BrewlaneCore
                     else if mode == "Inherited" { model.proxy=""; model.saveSettings() }
                     else if proxy.isEmpty { proxy = "http://" }
                 }
-                HStack(spacing:Metrics.gap) {
-                    LaneField(title:"http://host:port",text:$proxy,focused:$proxyFocus).disabled(proxyMode != "Custom")
-                    Button("Apply") {
-                        if let u = URLComponents(string:proxy), ["http","https"].contains(u.scheme ?? ""), u.host != nil, u.port != nil, u.user == nil, u.password == nil, u.path.isEmpty, u.query == nil, u.fragment == nil {
-                            model.proxy=proxy; model.saveSettings()
-                        } else { model.error="Enter an HTTP(S) proxy URL without credentials."; AppController.current?.openMain() }
-                    }.disabled(model.busy || proxyMode != "Custom")
+                if proxyMode == "Custom" {
+                    HStack(spacing:Metrics.gap) {
+                        LaneField(title:"http://host:port",text:$proxy,focused:$proxyFocus).disabled(proxyMode != "Custom")
+                        Button("Apply") {
+                            if let u = URLComponents(string:proxy), ["http","https"].contains(u.scheme ?? ""), u.host != nil, u.port != nil, u.user == nil, u.password == nil, u.path.isEmpty, u.query == nil, u.fragment == nil {
+                                model.proxy=proxy; model.saveSettings()
+                            } else { model.error="Enter an HTTP(S) proxy URL without credentials."; AppController.current?.openMain() }
+                        }.disabled(model.busy || proxyMode != "Custom")
+                    }
+                    Text("HTTP(S) proxy without credentials or PAC.").foregroundStyle(.secondary)
+                } else if proxyMode == "System" {
+                    Text("Use macOS static system proxy settings. PAC is not supported.").foregroundStyle(.secondary)
+                } else {
+                    Text("Use inherited environment proxy settings.").foregroundStyle(.secondary)
                 }
-                Text("Static system proxy or custom HTTP(S) proxy. Credentials and PAC are not supported.").foregroundStyle(.secondary)
             }
         }
     }

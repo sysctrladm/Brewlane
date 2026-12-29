@@ -4,10 +4,11 @@ import argparse
 from pathlib import Path
 import struct
 
-WINDOW_WIDTH, WINDOW_HEIGHT = 600, 306
+WINDOW_WIDTH, WINDOW_HEIGHT = 600, 346
 ICON_SIZE, LABEL_SIZE = 96.0, 14.0
 POSITIONS = {'Brewlane.app': (150, 153), 'Applications': (450, 153)}
-BOUNDS = '{{100, 100}, {%d, %d}}' % (WINDOW_WIDTH, WINDOW_HEIGHT)
+# Center on a conventional 1440×900 logical desktop; Finder may restore its own position.
+BOUNDS = '{{%d, %d}, {%d, %d}}' % ((1440 - WINDOW_WIDTH) // 2, (900 - WINDOW_HEIGHT) // 2, WINDOW_WIDTH, WINDOW_HEIGHT)
 BACKGROUND = '.background.tiff'
 
 

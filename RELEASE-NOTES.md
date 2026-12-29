@@ -1,9 +1,9 @@
-# Brewlane v0.1.2
+# Brewlane v0.1.4
 
-- Refined the existing monochrome workspace with explicit white and matching dark backgrounds, aligned controls and compact operation results.
-- Package details load automatically; Settings opens centered and without traffic lights, with About, an OK button, and editable keyboard shortcuts.
-- Software update status appears in General; automatic checking starts at launch.
-- Uninstall supports Homebrew dry-run review, cask zap, and separately confirmed cache and unused-dependency cleanup.
-- Improved read-only command timeouts, incremental output reading, search result handling, cube symbol proportions and the full branded DMG installer.
+- Align Settings and status bar dividers in a shared footer.
+- Use borderless package filter tabs.
+- Consolidate Homebrew executable selection and show custom proxy controls only when needed.
+- Simplify About and reset settings scroll position on section changes.
+- Reserve additional installer height and use centered reference desktop bounds.
 
-GitHub Actions remains the universal macOS build and release environment. This source patch is not a precompiled or notarized application.
+Finder controls final window positioning; exact centering on every display cannot be guaranteed.

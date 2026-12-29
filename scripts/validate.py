@@ -23,9 +23,9 @@ for mode, fg in [('light','#fafafa'),('dark','#050505')]:
     assert icon.find('s:g/s:path',ns).attrib['stroke-width'] == '4.8'
 background = (root / 'scripts/background.swift').read_text()
 assert 'Install Brewlane' in background and 'Designed for your Mac.' in background
-assert 'width = 600, height = 306' in background
+assert 'width = 600, height = 346' in background
 layout = (root / 'scripts/layout.py').read_text()
-assert '600, 306' in layout and '(150, 153)' in layout and '(450, 153)' in layout
+assert '600, 346' in layout and '(150, 153)' in layout and '(450, 153)' in layout
 workflow = (root / '.github/workflows/build.yml').read_text()
 assert 'branches: [main]' in workflow
 assert "github.ref == 'refs/heads/main'" in workflow

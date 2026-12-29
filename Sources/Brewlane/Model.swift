@@ -41,7 +41,7 @@ struct Plan: Identifiable {
     var reviewedCleanup = false
 }
 @MainActor final class Model: ObservableObject {
-    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.2"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.4"
     @Published var page: Page = .installed
     @Published var inventory: [PackageItem] = []
     @Published var catalog: [PackageItem] = []

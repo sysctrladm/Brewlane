@@ -16,7 +16,7 @@ struct PackageMark: View {
 }
 @MainActor struct AboutView: View {
     var body: some View {
-        VStack(spacing:12) {
+        VStack(spacing:10) {
             PackageMark()
             Text("Brewlane").font(.title.bold())
             Text("Version "+Model.version).foregroundStyle(.secondary)
@@ -27,12 +27,8 @@ struct PackageMark: View {
             Divider()
             Text("No telemetry. All application data is stored locally.").font(.caption).foregroundStyle(.secondary)
             Text("© 2026 RootPrompt").foregroundStyle(.secondary)
-            HStack(spacing:Metrics.gap) {
-                Button("Website") { NSWorkspace.shared.open(URL(string:"https://rootprompt.ir")!) }
-                Button("GitHub") { NSWorkspace.shared.open(URL(string:"https://github.com/sysctrladm/brewlane")!) }
-                Button("Licenses") { let a = NSAlert(); a.messageText = "Licenses"; a.informativeText = "Brewlane uses the native macOS frameworks and no bundled third-party libraries. Homebrew is a separate installation."; a.runModal() }
-            }.font(.callout)
-        }.padding(Metrics.margin).font(.system(size:Metrics.font)).buttonStyle(LaneButtonStyle()).tint(.primary)
+
+        }.font(.system(size:Metrics.font)).buttonStyle(LaneButtonStyle()).tint(.primary)
     }
 }
 @MainActor struct MainView: View {
@@ -125,19 +121,30 @@ struct PackageMark: View {
     }
 
     private var layout: some View {
-        HStack(spacing:0) {
-            sidebar
+        VStack(spacing:0) {
+            HStack(spacing:0) {
+                sidebar
+                Divider()
+                VStack(spacing:0) {
+                    header
+                    Divider()
+                    if let release = model.release { notice(release); Divider() }
+                    mainContent
+                    if !model.operationSummary.isEmpty || !model.queue.isEmpty || model.failedPlan != nil { operationPanel }
+                }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            }
             Divider()
-            VStack(spacing:0) {
-                header
-                Divider()
-                if let release = model.release { notice(release); Divider() }
-                mainContent
-                if !model.operationSummary.isEmpty || !model.queue.isEmpty || model.failedPlan != nil { operationPanel }
-                Divider()
+            HStack(spacing:0) {
+                settingsFooter
+                Divider().frame(height:Metrics.row)
                 statusBar
-            }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            }.frame(height:Metrics.row)
         }
+    }
+
+    private var settingsFooter: some View {
+        LaneNavRow(title:"Settings",symbol:"gearshape",selected:false) { AppController.current?.openSettings() }
+            .padding(.horizontal,Metrics.margin).frame(width:180,height:Metrics.row).background(Color.laneSidebar)
     }
 
     private var sidebar: some View {
@@ -147,8 +154,6 @@ struct PackageMark: View {
             Text("Manage").font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary).padding(.horizontal,8).padding(.top,12)
             ForEach([Page.services,.taps,.maintenance,.history]) { sidebarRow($0) }
             Spacer()
-            Divider()
-            LaneNavRow(title:"Settings",symbol:"gearshape",selected:false) { AppController.current?.openSettings() }
         }.padding(Metrics.margin).frame(width:180).background(Color.laneSidebar)
     }
 

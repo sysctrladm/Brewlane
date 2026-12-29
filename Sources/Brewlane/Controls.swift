@@ -113,17 +113,17 @@ struct LaneSegments: View {
     @Binding var selection: String
     let options: [(String,String)]
     var body: some View {
-        HStack(spacing:0) {
+        HStack(spacing:4) {
             ForEach(options.indices,id:\.self) { index in
                 let option = options[index]
                 Button { selection = option.1 } label: {
                     Text(option.0).font(.system(size:Metrics.font,weight:selection == option.1 ? .semibold : .regular))
-                        .frame(maxWidth:.infinity).frame(height:Metrics.control-4)
-                        .background(selection == option.1 ? Color.laneSelected : .clear,in:RoundedRectangle(cornerRadius:4))
+                        .frame(maxWidth:.infinity).frame(height:Metrics.control)
+                        .background(selection == option.1 ? Color.laneSelected : .clear,in:RoundedRectangle(cornerRadius:Metrics.radius))
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityAddTraits(selection == option.1 ? .isSelected : [])
             }
-        }.padding(2).modifier(LaneFrame())
+        }
     }
 }
 struct LaneNavRow: View {
