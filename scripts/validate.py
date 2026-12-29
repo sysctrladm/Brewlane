@@ -24,7 +24,11 @@ assert "github.ref == 'refs/heads/main'" in workflow
 assert 'swift test' in workflow and 'sha256sum -c -' in workflow
 assert 'Brewlane-Universal.dmg' in workflow
 build = (root / 'scripts/build.sh').read_text()
-assert 'lipo -verify_arch arm64 x86_64' in build and 'ir.rootprompt.brewlane' in build
+package = (root / 'scripts/package.sh').read_text()
+assert 'lipo "$app/Contents/MacOS/Brewlane" -verify_arch arm64 x86_64' in build
+assert 'lipo "$mount/Brewlane.app/Contents/MacOS/Brewlane" -verify_arch arm64 x86_64' in package
+assert not any(line.startswith('lipo -verify_arch') for script in (build, package) for line in script.splitlines())
+assert 'ir.rootprompt.brewlane' in build
 assert 'codesign --verify --strict' in build
 assert '10#${version##*.} % 2 == 0' in build
 print('PASS: version, shell syntax, Python syntax, icon variants and release safeguards')

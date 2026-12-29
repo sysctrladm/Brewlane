@@ -1,5 +1,9 @@
 # Validation — Brewlane 0.1.0
 
+## Build repair
+
+GitHub Actions run 141837705365 compiled both release architectures successfully and passed all five XCTest tests. Packaging stopped at universal binary verification because the lipo input file followed the architecture list. Both verification commands are corrected. Static checks and a clean patch application passed; native packaging remains pending CI. The version remains 0.1.0.
+
 ## Source review scope
 
 - Portlane: reviewed the user's saved v0.2.22 build-fix-01 source archive, including README, Swift settings/appearance organization and workflow/DMG packaging. Adopted its main-only verified release policy, pinned build-only Finder-layout libraries, and native layout approach.

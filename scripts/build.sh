@@ -14,7 +14,7 @@ for arch in arm64 x86_64; do
   cp "$path/Brewlane" "dist/Brewlane-$arch"
 done
 lipo -create dist/Brewlane-arm64 dist/Brewlane-x86_64 -output "$app/Contents/MacOS/Brewlane"
-lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Brewlane"
+lipo "$app/Contents/MacOS/Brewlane" -verify_arch arm64 x86_64
 swift scripts/icons.swift dist
 iconutil -c icns dist/AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
 cp dist/Icon{Light,Dark}.png "$app/Contents/Resources/"

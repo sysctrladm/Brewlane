@@ -35,4 +35,4 @@ hdiutil attach -quiet -readonly -nobrowse -noautoopen -owners off -mountpoint "$
 mounted=1
 "$py" scripts/layout.py verify "$mount"
 codesign --verify --strict --verbose=2 "$mount/Brewlane.app"
-lipo -verify_arch arm64 x86_64 "$mount/Brewlane.app/Contents/MacOS/Brewlane"
+lipo "$mount/Brewlane.app/Contents/MacOS/Brewlane" -verify_arch arm64 x86_64
