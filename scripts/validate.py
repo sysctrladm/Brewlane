@@ -80,6 +80,22 @@ assert 'settingsWindow === parent' in launcher and 'closeManualAppUpdate()' in l
 assert "store['.']['BKGD'] = ('blob', struct.pack('>4sII', b'PctB', len(alias), 0))" in layout
 assert "store['.']['pict'] = ('blob', alias)" in layout
 assert 'saved.target.cnid == current.target.cnid' in layout
+# Exercise alias verification independently of the macOS-only alias generator.
+from layout import BACKGROUND, verify_background_target
+from types import SimpleNamespace
+def alias_record(filename=BACKGROUND, target_path="/" + BACKGROUND, cnid=42, volume="Brewlane"):
+    return SimpleNamespace(target=SimpleNamespace(filename=filename, posix_path=target_path, cnid=cnid),
+                           volume=SimpleNamespace(name=volume))
+verify_background_target(alias_record(), alias_record())
+verify_background_target(alias_record(filename=BACKGROUND.encode(), target_path=BACKGROUND.encode(), volume=b"Brewlane"), alias_record())
+for invalid in (alias_record(filename="other.tiff"), alias_record(target_path="/private/var/" + BACKGROUND),
+                alias_record(target_path=None), alias_record(cnid=43), alias_record(volume="Another disk")):
+    try:
+        verify_background_target(invalid, alias_record())
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("Invalid background alias accepted")
 assert 'final-mount' in package and 'cmp "$work/stage/.background.tiff" "$mount_dir/.background.tiff"' in package
 # Guard the approved popup geometry and overlay placement.
 assert 'if let release = model.release { notice(release); Divider() }' not in app

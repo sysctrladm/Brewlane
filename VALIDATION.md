@@ -1,5 +1,11 @@
 # Validation — Brewlane 0.1.16
 
+## v0.1.16 build repair
+
+- GitHub Actions run 142092114044: all 14 XCTest tests passed; universal compilation, native launch verification and Retina/standard background generation passed. Packaging stopped at the added alias comparison before compression. The log does not identify which individual comparison failed.
+- Resolve the native mount path, explicitly encode the known volume-relative picture path, compare decoded alias identities and report the precise field on mismatch. Keep the picture records, file identity and final-artwork verification. Regression cases cover bytes/text, optional leading slash and rejection of wrong path, filename, CNID and volume. Version remains 0.1.16.
+- Clean patch application, Python regression tests and workflow syntax checks run locally. The repaired DMG packaging and Finder appearance still require macOS CI/visual verification.
+
 ## v0.1.16
 
 - Baseline: exact delivered revised v0.1.14 patch, verified against the saved patch.

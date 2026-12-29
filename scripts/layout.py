@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Write and verify Finder layout metadata on the actual mounted disk image."""
 import argparse
+import os
 from pathlib import Path
 import struct
 
@@ -15,7 +16,18 @@ BACKGROUND = '.background.tiff'
 def write_layout(root):
     from ds_store import DSStore
     from mac_alias import Alias
-    alias = Alias.for_file(str(root / BACKGROUND)).to_bytes()
+    # macOS reports the mounted volume beneath /private/var even when the
+    # shell passes /var. Resolve that symlink before constructing the alias.
+    root = root.resolve(strict=True)
+    picture = root / BACKGROUND
+    alias = Alias.for_file(str(picture))
+    # The target path in an alias is relative to the volume, not to the
+    # temporary build directory. Encode the known root-level filename.
+    target_path = "/" + picture.relative_to(root).as_posix()
+    alias.target.posix_path = (os.fsencode(target_path)
+                               if isinstance(alias.target.posix_path, bytes)
+                               else target_path)
+    alias = alias.to_bytes()
     with DSStore.open(str(root / '.DS_Store'), 'w+') as store:
         store['.']['vSrn'] = ('long', 1)
         store['.']['icvl'] = ('type', b'icnv')
@@ -50,9 +62,27 @@ def require(condition, description):
         raise RuntimeError(description)
 
 
+def verify_background_target(saved, current):
+    """Check the decoded alias against the mounted HFS+ file identity.
+
+    mac_alias may return text or bytes for textual fields, and the
+    volume-relative POSIX path may have an optional leading slash.
+    """
+    require(os.fsdecode(saved.target.filename) == BACKGROUND,
+            f"Invalid background alias filename: {saved.target.filename!r}")
+    require(saved.target.posix_path is not None and
+            os.fsdecode(saved.target.posix_path) in (BACKGROUND, "/" + BACKGROUND),
+            f"Invalid volume-relative background path: {saved.target.posix_path!r}")
+    require(saved.target.cnid == current.target.cnid,
+            f"Background alias CNID mismatch: {saved.target.cnid!r} != {current.target.cnid!r}")
+    require(os.fsdecode(saved.volume.name) == os.fsdecode(current.volume.name),
+            f"Background alias volume mismatch: {saved.volume.name!r} != {current.volume.name!r}")
+
+
 def verify_layout(root):
     from ds_store import DSStore
     from mac_alias import Alias
+    root = root.resolve(strict=True)
     require((root / 'Brewlane.app/Contents/MacOS/Brewlane').is_file(), 'Missing app')
     link = root / 'Applications'
     require(link.is_symlink() and str(link.readlink()) == '/Applications', 'Invalid Applications shortcut')
@@ -73,11 +103,10 @@ def verify_layout(root):
         require(background_type in ('blob', b'blob') and background_record == struct.pack('>4sII', b'PctB', len(alias_bytes), 0), 'Invalid picture background record')
         require(picture_type in ('blob', b'blob') and picture_alias == alias_bytes, 'Inconsistent background aliases')
         saved = Alias.from_bytes(alias_bytes)
-        current = Alias.for_file(str(root / BACKGROUND))
-        require(saved.target.filename == current.target.filename and
-                saved.target.cnid == current.target.cnid and
-                saved.target.posix_path == current.target.posix_path and
-                saved.volume.name == current.volume.name, 'Background alias points outside the mounted image')
+        # Compare decoded records rather than a decoded object against a
+        # freshly constructed object, whose fields may use different types.
+        current = Alias.from_bytes(Alias.for_file(str(root / BACKGROUND)).to_bytes())
+        verify_background_target(saved, current)
     print('Finder layout, app and Applications shortcut verified.')
 
 
