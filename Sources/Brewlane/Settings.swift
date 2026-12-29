@@ -155,26 +155,31 @@ import BrewlaneCore
     }
 
     private var homebrewPage: some View {
-        VStack(alignment:.leading,spacing:Metrics.margin) {
+        let executableFound = !model.path.isEmpty && FileManager.default.isExecutableFile(atPath:model.path)
+        let confirmation = executableFound ? "Executable found at this path" : nil
+        return VStack(alignment:.leading,spacing:Metrics.margin) {
             LaneSection(title:"Installation") {
-                HStack {
-                    Text("Homebrew executable")
-                    Spacer()
-                    if !model.path.isEmpty && FileManager.default.isExecutableFile(atPath:model.path) { Text("Detected").foregroundStyle(.secondary) }
-                }
+                Text("Homebrew executable").padding(.leading,4)
                 HStack(spacing:Metrics.gap) {
                     if model.paths.count > 1 {
-                        LaneMenu(title:model.path.isEmpty ? "Not found" : model.path,fullWidth:true,items:model.paths.map { path in
+                        LaneMenu(title:model.path.isEmpty ? "Not found" : model.path,fullWidth:true,confirmation:confirmation,items:model.paths.map { path in
                             LaneMenuItem(path,selected:path == model.path) { model.setPath(path) }
-                        }).disabled(model.busy).help(model.path)
+                        }).disabled(model.busy).help(confirmation.map { model.path + "\n" + $0 } ?? model.path)
                     } else {
-                        Text(model.path.isEmpty ? "Not found" : model.path)
-                            .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                            .padding(.horizontal,10).frame(height:Metrics.control)
+                        HStack(spacing:Metrics.gap) {
+                            Text(model.path.isEmpty ? "Not found" : model.path)
+                                .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                                .frame(maxWidth:.infinity,alignment:.leading)
+                                .help(model.path)
+                            if let confirmation {
+                                Image(systemName:"checkmark.circle")
+                                    .font(.system(size:13)).foregroundStyle(.secondary)
+                                    .help(confirmation).accessibilityLabel(confirmation)
+                            }
+                        }.padding(.horizontal,10).frame(height:Metrics.control)
                             .frame(maxWidth:.infinity,alignment:.leading).modifier(LaneFrame())
-                            .help(model.path)
                     }
-                    Button("Browse…") {
+                    Button("Browse") {
                         let p = NSOpenPanel(); p.canChooseDirectories=false; p.canChooseFiles=true
                         if p.runModal() == .OK, let url = p.url { model.setPath(url.path) }
                     }.disabled(model.busy)

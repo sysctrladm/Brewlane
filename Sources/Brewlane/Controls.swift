@@ -88,17 +88,27 @@ struct LaneField: View {
     let title: String
     var width: CGFloat? = nil
     var fullWidth = false
+    let confirmation: String?
     let items: [LaneMenuItem]
     @State private var expanded = false
     @Environment(\.isEnabled) private var enabled
-    init(title:String,width:CGFloat? = nil,fullWidth:Bool = false,items:[LaneMenuItem]) {
-        self.title = title; self.width = width; self.fullWidth = fullWidth; self.items = items
+    init(title:String,width:CGFloat? = nil,fullWidth:Bool = false,confirmation:String? = nil,items:[LaneMenuItem]) {
+        self.title = title; self.width = width; self.fullWidth = fullWidth; self.confirmation = confirmation; self.items = items
+    }
+    private var menuAccessibilityValue: String {
+        let state = expanded ? "Expanded" : "Collapsed"
+        return confirmation.map { $0 + ", " + state } ?? state
     }
     var body: some View {
         Button { expanded.toggle() } label: {
             HStack(spacing:Metrics.gap) {
                 Text(title).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength:4)
+                if let confirmation {
+                    Image(systemName:"checkmark.circle")
+                        .font(.system(size:13)).foregroundStyle(.secondary)
+                        .help(confirmation).accessibilityHidden(true)
+                }
                 Image(systemName:"chevron.down").font(.system(size:10,weight:.medium))
             }.font(.system(size:Metrics.font)).padding(.horizontal,10)
                 .frame(height:Metrics.control).frame(width:width)
@@ -106,7 +116,7 @@ struct LaneField: View {
                 .modifier(LaneFrame())
         }.buttonStyle(.plain).opacity(enabled ? 1 : 0.45)
             .fixedSize(horizontal:width == nil && !fullWidth,vertical:true)
-            .accessibilityLabel(title).accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .accessibilityLabel(title).accessibilityValue(menuAccessibilityValue)
             .background(LaneMenuAnchor(expanded:$expanded,enabled:enabled,items:items))
             .onChange(of:enabled) { _,value in if !value { expanded = false } }
             .onDisappear { expanded = false }

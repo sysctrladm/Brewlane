@@ -44,7 +44,18 @@ assert '10#${version##*.} % 2 == 0' in build
 app = (root / 'Sources/Brewlane/App.swift').read_text()
 model = (root / 'Sources/Brewlane/Model.swift').read_text()
 launcher = (root / 'Sources/Brewlane/Launcher.swift').read_text()
-assert app.count('? "shippingbox" : "macwindow"') == 2
+assert '"macwindow"' not in app
+assert app.count('PackageKindIcon(kind:p.kind,size:') == 2
+assert 'PackageKindIcon(kind:p.kind,size:Metrics.icon)' in app
+assert 'PackageKindIcon(kind:p.kind,size:36)' in app
+assert 'Image(systemName:"shippingbox").font(.system(size:size)).foregroundStyle(.secondary)' in app
+assert 'formulaIcon.hidden()' in app
+assert 'static let row = measure(size:Metrics.icon)' in app and 'static let inspector = measure(size:36)' in app
+assert 'widthFraction:CGFloat(right-left+1)/CGFloat(width)' in app
+assert 'heightFraction:CGFloat(inkHeight)/CGFloat(height)' in app
+assert 'strokeFraction:stroke' in app
+assert 'let dividerY = bounds.minY + bounds.height * 0.25' in app
+assert 'context.stroke(outline,with:.color(.secondary)' in app
 assert 'Text("Notes")' not in app and 'model.note(' not in app
 assert 'notes = read("notes.json"' in model
 assert 'forResource:"IconLight",withExtension:"png"' in model
@@ -91,6 +102,18 @@ assert '.fixedSize(horizontal:true,vertical:false)' in segments
 assert '.accessibilityAddTraits(isSelected ? .isSelected : [])' in segments
 assert 'LaneSegments(selection:$filter,options:[("All","All"),("Formulae","Formula"),("Casks","Cask")])' in app
 assert 'LaneSegments(selection:$filter,options:[("All","All"),("Formulae","Formula"),("Casks","Cask")]).frame' not in app
+# Homebrew-only confirmation remains inside the executable field/menu.
+settings = (root / 'Sources/Brewlane/Settings.swift').read_text()
+homebrew = settings.split('private var homebrewPage:',1)[1].split('LaneSection(title:"Proxy")',1)[0]
+assert 'Text("Homebrew executable").padding(.leading,4)' in homebrew
+assert 'Text("Detected")' not in homebrew
+assert 'let executableFound = !model.path.isEmpty && FileManager.default.isExecutableFile(atPath:model.path)' in homebrew
+assert 'confirmation:confirmation,items:model.paths.map' in homebrew
+assert 'if let confirmation {' in homebrew and 'Image(systemName:"checkmark.circle")' in homebrew
+assert 'Button("Browse")' in homebrew and 'Button("Browse…")' not in homebrew
+assert 'model.setPath(url.path)' in homebrew and 'model.setPath(path)' in homebrew
+assert 'confirmation:String? = nil' in controls
+assert 'accessibilityValue(menuAccessibilityValue)' in controls
 assert 'class FlatMenuPanel: NSPanel' in controls
 assert '.popover(' not in controls and 'LaneFrame(selected:expanded)' not in controls
 assert 'let width = min(trigger.width,visible.width)' in controls

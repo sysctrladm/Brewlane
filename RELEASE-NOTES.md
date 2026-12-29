@@ -1,3 +1,9 @@
+# Brewlane v0.1.14
+
+- Homebrew Settings: inset the executable label by 4 points, replace the separate Detected label with a monochrome checkmark inside the selected executable field, and rename Browse… to Browse.
+- Preserve the existing executable check, custom path chooser, multiple-installation dropdown, 30-point control height and other settings.
+- Replace the Cask macwindow symbol with a rounded window outline, a simple top divider and no dots. Match the Formulae symbol layout, measured ink bounds and stroke at the list and inspector sizes; leave Formulae and other icons unchanged.
+
 # Brewlane v0.1.12
 
 - Use one outlined segmented control for All, Formulae and Casks, with 30-point overall height, 14-point horizontal padding per label, 6-point outer corners and 4-point selected corners.

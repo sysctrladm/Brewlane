@@ -1,4 +1,12 @@
-# Validation — Brewlane 0.1.12
+# Validation — Brewlane 0.1.14
+
+## v0.1.14
+
+- Baseline: exact delivered v0.1.12 incremental patch; checked against the saved patch.
+- Static validation, clean incremental patch application and workflow shell checks performed locally.
+- Native acceptance (not run here): check Homebrew Settings with no executable, a single executable and multiple installations, including a manually browsed path. Confirm the checkmark is displayed only for an executable path, the dropdown arrow and selection work, labels are inset 4 points, Browse has no ellipsis, controls retain 30-point height, and both themes and accessibility work. The marker reflects the existing executable-file check, not a new Homebrew health check.
+- Cask icon acceptance (not run here): compare neighboring Formulae and Cask rows and both inspector icons at normal and Retina scale in light/dark appearances. The cask uses the unchanged Formulae symbol layout and native alpha-bound/stroke measurements cached at the two sizes, with conservative fallback metrics if measurement fails. Check exact visual match, top divider and absence of dots on macOS.
+- Swift compilation, XCTest, UI rendering and DMG packaging remain unverified locally.
 
 ## v0.1.12
 

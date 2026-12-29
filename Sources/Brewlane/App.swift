@@ -14,6 +14,116 @@ struct PackageMark: View {
         }.frame(width:size,height:size).accessibilityHidden(true)
     }
 }
+// The formula glyph stays unchanged. The cask outline uses its layout and
+// measures the native regular-weight symbol's visible ink at each used size.
+@MainActor private struct PackageKindIcon: View {
+    let kind: Kind
+    let size: CGFloat
+
+    private var formulaIcon: some View {
+        Image(systemName:"shippingbox").font(.system(size:size)).foregroundStyle(.secondary)
+    }
+
+    var body: some View {
+        if kind == .formula {
+            formulaIcon
+        } else {
+            let geometry = size == Metrics.icon ? CaskIconGeometry.row : CaskIconGeometry.inspector
+            formulaIcon.hidden()
+                .overlay {
+                    Canvas { context, extent in
+                        let lineWidth = extent.width * geometry.strokeFraction
+                        let width = extent.width * geometry.widthFraction
+                        let height = extent.height * geometry.heightFraction
+                        let bounds = CGRect(x:(extent.width-width)/2,y:(extent.height-height)/2,width:width,height:height)
+                            .insetBy(dx:lineWidth/2,dy:lineWidth/2)
+                        guard bounds.width > 0, bounds.height > 0 else { return }
+                        let radius = min(bounds.width,bounds.height) * 0.17
+                        var outline = Path(roundedRect:bounds,cornerRadius:radius)
+                        let dividerY = bounds.minY + bounds.height * 0.25
+                        outline.move(to:CGPoint(x:bounds.minX,y:dividerY))
+                        outline.addLine(to:CGPoint(x:bounds.maxX,y:dividerY))
+                        context.stroke(outline,with:.color(.secondary),
+                                       style:StrokeStyle(lineWidth:lineWidth,lineCap:.round,lineJoin:.round))
+                    }
+                    .allowsHitTesting(false)
+                }
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct CaskIconGeometry {
+    let widthFraction: CGFloat
+    let heightFraction: CGFloat
+    let strokeFraction: CGFloat
+
+    // Only two sizes are used; do not rasterize a reference for each list row.
+    @MainActor static let row = measure(size:Metrics.icon)
+    @MainActor static let inspector = measure(size:36)
+
+    @MainActor private static func measure(size:CGFloat) -> Self {
+        let fallback = Self(widthFraction:0.94,heightFraction:0.94,strokeFraction:0.085)
+        guard let symbol = NSImage(systemSymbolName:"shippingbox",accessibilityDescription:nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize:size,weight:.regular)),
+              symbol.size.width > 0, symbol.size.height > 0,
+              symbol.size.width.isFinite, symbol.size.height.isFinite else { return fallback }
+        // Oversample so the alpha bounds and straight-side stroke are measured
+        // to sub-point precision, independent of the display's backing scale.
+        let width = Int(ceil(symbol.size.width * 8))
+        let height = Int(ceil(symbol.size.height * 8))
+        guard width > 0, height > 0, width <= 512, height <= 512 else { return fallback }
+        var pixels = [UInt8](repeating:0,count:width*height*4)
+        return pixels.withUnsafeMutableBytes { (bytes:UnsafeMutableRawBufferPointer) -> Self in
+            guard let bitmap = CGContext(data:bytes.baseAddress,width:width,height:height,
+                                         bitsPerComponent:8,bytesPerRow:width*4,
+                                         space:CGColorSpaceCreateDeviceRGB(),
+                                         bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+            else { return fallback }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext:bitmap,flipped:false)
+            symbol.draw(in:NSRect(x:0,y:0,width:CGFloat(width),height:CGFloat(height)))
+            NSGraphicsContext.restoreGraphicsState()
+            bitmap.flush()
+
+            func alpha(_ x:Int,_ y:Int) -> UInt8 { bytes[(y*width+x)*4+3] }
+            var left = width, right = -1, top = height, bottom = -1
+            for y in 0..<height {
+                for x in 0..<width where alpha(x,y) >= 24 {
+                    left = min(left,x); right = max(right,x)
+                    top = min(top,y); bottom = max(bottom,y)
+                }
+            }
+            guard right > left, bottom > top else { return fallback }
+            let inkHeight = bottom-top+1
+            var strokes: [CGFloat] = []
+            // The cube has vertical outer edges around its midpoint. Measure
+            // their opacity-weighted runs, not the diagonal/top edges.
+            for y in (top+inkHeight*2/5)...min(bottom,top+inkHeight*3/5) {
+                var runs: [CGFloat] = []
+                var run: CGFloat = 0
+                for x in 0..<width {
+                    let value = alpha(x,y)
+                    if value > 5 { run += CGFloat(value)/255 }
+                    else if run > 0 { runs.append(run); run = 0 }
+                }
+                if run > 0 { runs.append(run) }
+                if let first = runs.first, let last = runs.last, runs.count >= 2 {
+                    for value in [first,last] {
+                        let fraction = value/CGFloat(width)
+                        if fraction >= 0.04 && fraction <= 0.16 { strokes.append(fraction) }
+                    }
+                }
+            }
+            strokes.sort()
+            let stroke = strokes.isEmpty ? fallback.strokeFraction : strokes[strokes.count/2]
+            return Self(widthFraction:CGFloat(right-left+1)/CGFloat(width),
+                        heightFraction:CGFloat(inkHeight)/CGFloat(height),
+                        strokeFraction:stroke)
+        }
+    }
+}
+
 @MainActor struct AboutView: View {
     var body: some View {
         VStack(spacing:10) {
@@ -245,7 +355,7 @@ struct PackageMark: View {
                                 ForEach(items) { p in
                                     Button { select(p); listFocus = true } label: {
                                         HStack(spacing:Metrics.gap) {
-                                            Image(systemName:p.kind == .formula ? "shippingbox" : "macwindow").font(.system(size:Metrics.icon)).foregroundStyle(.secondary)
+                                            PackageKindIcon(kind:p.kind,size:Metrics.icon)
                                             Text(p.name).lineLimit(1)
                                             if p.pinned { Image(systemName:"pin.fill").font(.caption).foregroundStyle(.secondary) }
                                             if p.deprecated { Image(systemName:"exclamationmark.triangle").foregroundStyle(.secondary) }
@@ -383,7 +493,7 @@ struct PackageMark: View {
     func inspector(_ p: PackageItem) -> some View {
         ScrollView {
             VStack(alignment:.leading,spacing:Metrics.gap) {
-                Image(systemName:p.kind == .formula ? "shippingbox" : "macwindow").font(.system(size:36)).foregroundStyle(.secondary)
+                PackageKindIcon(kind:p.kind,size:36)
                 Text(p.name).font(.title2.bold()).textSelection(.enabled)
                 Text(p.summary.isEmpty ? p.kind.label : p.summary).font(.callout).foregroundStyle(.secondary)
                 Divider()
