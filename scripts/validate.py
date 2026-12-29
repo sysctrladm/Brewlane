@@ -9,24 +9,34 @@ root = pathlib.Path(__file__).resolve().parent.parent
 version = (root / 'VERSION').read_text().strip()
 assert re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version)
 assert int(version.split('.')[-1]) % 2 == 0
-for script in ('build.sh', 'package.sh'):
+for script in ('build.sh', 'package.sh', 'smoke-launch.sh'):
     subprocess.run(['bash', '-n', str(root / 'scripts' / script)], check=True)
 for script in ('layout.py','validate.py'):
     ast.parse((root / 'scripts' / script).read_text())
-for mode, bg, fg in [('light','#151515','#ffffff'),('dark','#ffffff','#151515')]:
+for mode, fg in [('light','#fafafa'),('dark','#050505')]:
     icon = ET.parse(root / 'assets' / f'icon-{mode}.svg').getroot()
     ns = {'s':'http://www.w3.org/2000/svg'}
-    assert icon.find('s:rect',ns).attrib['fill'] == bg
+    shell = icon.find('s:rect',ns).attrib
+    assert (shell['x'],shell['width'],shell['rx']) == ('4','112','27')
     assert icon.find('s:g',ns).attrib['stroke'] == fg
+    assert icon.attrib['viewBox'] == '-8.9655172414 -8.9655172414 137.9310344828 137.9310344828'
+    assert icon.find('s:g/s:path',ns).attrib['stroke-width'] == '7.65'
+import struct
+for name, size in [('background.png',(600,270)),('background@2x.png',(1200,540))]:
+    data = (root / 'Resources' / 'DMG' / name).read_bytes()
+    assert data[:8] == b'\x89PNG\r\n\x1a\n'
+    assert struct.unpack('>II',data[16:24]) == size
 workflow = (root / '.github/workflows/build.yml').read_text()
 assert 'branches: [main]' in workflow
 assert "github.ref == 'refs/heads/main'" in workflow
 assert 'swift test' in workflow and 'sha256sum -c -' in workflow
 assert 'Brewlane-Universal.dmg' in workflow
+assert 'scripts/smoke-launch.sh' in workflow
+assert 'BREWLANE_LAUNCH_OK' in (root / 'scripts/smoke-launch.sh').read_text()
 build = (root / 'scripts/build.sh').read_text()
 package = (root / 'scripts/package.sh').read_text()
 assert 'lipo "$app/Contents/MacOS/Brewlane" -verify_arch arm64 x86_64' in build
-assert 'lipo "$mount/Brewlane.app/Contents/MacOS/Brewlane" -verify_arch arm64 x86_64' in package
+assert 'lipo "$mount_dir/Brewlane.app/Contents/MacOS/Brewlane" -verify_arch arm64 x86_64' in package
 assert not any(line.startswith('lipo -verify_arch') for script in (build, package) for line in script.splitlines())
 assert 'ir.rootprompt.brewlane' in build
 assert 'codesign --verify --strict' in build

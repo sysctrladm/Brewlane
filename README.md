@@ -51,15 +51,15 @@ git remote add origin https://github.com/sysctrladm/brewlane.git
 git push -u origin main
 ```
 
-GitHub Actions compiles and tests the application on macOS, builds both architectures, signs the universal app, creates and verifies the DMG, and publishes the release from main only. No Xcode, Python, Rust, Node.js, GitHub CLI or additional toolchain is required on your Mac. GitHub's built-in token is used for publishing. Repository/organization permissions must permit workflows to create releases.
+GitHub Actions compiles and tests the application on macOS, builds both architectures, signs the universal app, verifies that the application launches and loads the inventory, creates and verifies the DMG, and publishes the release from main only. No Xcode, Python, Rust, Node.js, GitHub CLI or additional toolchain is required on your Mac. GitHub's built-in token is used for publishing. Repository/organization permissions must permit workflows to create releases.
 
 The only manually uploaded release asset is the universal DMG; GitHub supplies its own source archives. Existing releases are not overwritten. Future versions use even patch numbers only (0.1.2, 0.1.4, etc.).
 
 ## Use
 
 - Select a package and use Load Details to inspect it; use More Actions or the contextual menu for package actions.
-- Search Discover using Return or Search. Refresh checks the installation; the Updates page refresh explicitly updates Homebrew metadata.
-- To see dependencies installed automatically, disable Hide dependencies in Installed under Settings > General.
+- Search Discover by typing in the search field (the query is debounced); Return also submits the query. Refresh checks the installation; the Updates page refresh explicitly updates Homebrew metadata.
+- To see automatically installed dependencies, choose Show All in Installed or disable Hide dependencies in Installed under Settings > General.
 - Upgrade Selected honors pinned formulae; Homebrew itself may upgrade additional dependencies required by an operation. Cancel Queue stops after the current command completes; it does not kill a running installer.
 - Maintenance offers live dry-run output before cleanup. Standard cleanup can remove old versions and stale downloads; the all-cache option is more aggressive. Homebrew ultimately determines what it can remove.
 - Security Findings uses the installed Homebrew version's `brew vulns --json` command. Older versions without this command will show an error. It covers supported formulae, not casks, unsupported sources, all installed artifacts or malware. Review the returned coverage information.

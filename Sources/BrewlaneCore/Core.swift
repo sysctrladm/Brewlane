@@ -74,6 +74,33 @@ public enum BrewParser {
         }
         return items.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
+    public static func installedInventory(_ data: Data) throws -> [PackageItem] {
+        let items = try inventory(data).filter { !$0.installed.isEmpty }
+        var seen = Set<String>()
+        return items.filter { seen.insert($0.id).inserted }
+    }
+    // brew list --versions is an independent view of installed formulae/casks.
+    // It can recover inventory when info JSON fails or omits an installed item.
+    public static func listedInventory(_ output: String, kind: Kind) throws -> [PackageItem] {
+        try output.split(whereSeparator: \.isNewline).map { line in
+            let parts = line.split(whereSeparator: \.isWhitespace).map(String.init)
+            guard let token = parts.first, validName(token), parts.count > 1 else { throw BrewError.malformed }
+            var item = PackageItem(token:token,name:token.split(separator:"/").last.map(String.init) ?? token,kind:kind)
+            item.installed = parts.dropFirst().joined(separator:", ")
+            return item
+        }
+    }
+    public static func mergeInstalled(_ details: [PackageItem], listed: [PackageItem]) -> [PackageItem] {
+        var items = details
+        for candidate in listed {
+            let exact = items.contains { $0.id == candidate.id }
+            let qualified = !candidate.token.contains("/") && items.filter {
+                $0.kind == candidate.kind && $0.token.split(separator:"/").last.map(String.init) == candidate.token
+            }.count == 1
+            if !exact && !qualified { items.append(candidate) }
+        }
+        return items.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
     public static func applyOutdated(_ data: Data, to items: inout [PackageItem]) throws {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let f = root["formulae"] as? [[String: Any]], let c = root["casks"] as? [[String: Any]] else { throw BrewError.malformed }
@@ -145,7 +172,7 @@ public struct BrewRunner: Sendable {
                     process.arguments = arguments
                     var env = ProcessInfo.processInfo.environment
                     env["PATH"] = URL(fileURLWithPath: self.path).deletingLastPathComponent().path + ":/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
-                    env["HOMEBREW_NO_AUTO_UPDATE"] = "1"; env["HOMEBREW_NO_INSTALL_CLEANUP"] = "1"; env["HOMEBREW_NO_ANALYTICS"] = "1"; env["HOMEBREW_NO_COLOR"] = "1"; env["NONINTERACTIVE"] = "1"
+                    env["HOMEBREW_NO_AUTO_UPDATE"] = "1"; env["HOMEBREW_NO_INSTALL_CLEANUP"] = "1"; env["HOMEBREW_NO_ANALYTICS"] = "1"; env["HOMEBREW_NO_COLOR"] = "1"; env["NONINTERACTIVE"] = "1"; env["HOMEBREW_NO_EMOJI"] = "1"; env["TERM"] = "dumb"
                     if !self.proxy.isEmpty { for k in ["http_proxy","https_proxy","HTTP_PROXY","HTTPS_PROXY"] { env[k] = self.proxy } }
                     process.environment = env; process.standardInput = FileHandle.nullDevice
                     process.standardOutput = oh; process.standardError = eh

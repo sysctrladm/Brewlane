@@ -33,12 +33,36 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(p.filter(\.outdated).count,2)
         XCTAssertThrowsError(try BrewParser.inventory(Data("{}".utf8)))
     }
+    func testInstalledInventoryIncludesDependenciesAndDeduplicates() throws {
+        let json = """
+        {"formulae":[{"name":"dep","full_name":"dep","installed":[{"version":"1","installed_on_request":false,"installed_as_dependency":true}]},{"name":"dep","installed":[{"version":"1"}]},{"name":"uninstalled","installed":[]}],"casks":[{"token":"example","name":["Example"],"installed":["2"]},{"token":"missing","installed":null}]}
+        """
+        let result = try BrewParser.installedInventory(Data(json.utf8))
+        XCTAssertEqual(Set(result.map(\.id)),Set(["formula:dep","cask:example"]))
+        XCTAssertEqual(result.first{$0.token=="dep"}?.dependency,true)
+        XCTAssertThrowsError(try BrewParser.installedInventory(Data("{}".utf8)))
+    }
+    func testListFallbackAndQualifiedNames() throws {
+        let details = try BrewParser.installedInventory(Data(#"{"formulae":[{"name":"tool","full_name":"vendor/repo/tool","installed":[{"version":"1"}]}],"casks":[]}"#.utf8))
+        let list = try BrewParser.listedInventory("tool 1\nother 2 3\n",kind:.formula)
+        let merged = BrewParser.mergeInstalled(details,listed:list)
+        XCTAssertEqual(Set(merged.map(\.id)),Set(["formula:vendor/repo/tool","formula:other"]))
+        XCTAssertEqual(merged.first{$0.token=="other"}?.installed,"2, 3")
+        XCTAssertThrowsError(try BrewParser.listedInventory("malformed",kind:.formula))
+    }
     func testRealHomebrewInventoryWhenEnabled() async throws {
         guard ProcessInfo.processInfo.environment["BREWLANE_INTEGRATION"] == "1" else { throw XCTSkip("Read-only Homebrew integration is opt-in.") }
         guard let path = BrewRunner.detected().first else { return XCTFail("No Homebrew on runner") }
         let data = try await BrewRunner(path:path).run(["info","--json=v2","--installed"])
-        let items = try BrewParser.inventory(data.data)
+        let items = try BrewParser.installedInventory(data.data)
         XCTAssertEqual(Set(items.map(\.id)).count,items.count)
+        let formulae = try await BrewRunner(path:path).run(["list","--formula","-1"])
+        let casks = try await BrewRunner(path:path).run(["list","--cask","-1"])
+        for (kind, output) in [(Kind.formula,formulae.stdout),(.cask,casks.stdout)] {
+            for token in output.split(whereSeparator: \.isNewline).map(String.init) {
+                XCTAssertTrue(items.contains { $0.kind == kind && ($0.token == token || $0.token.split(separator:"/").last.map(String.init) == token) }, "Missing installed package: "+token)
+            }
+        }
     }
     func testProcessOutputAndExitStatus() async throws {
         let result = try await BrewRunner(path:"/usr/bin/printf").run(["%s","hello; world"])

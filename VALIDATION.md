@@ -1,6 +1,16 @@
 # Validation — Brewlane 0.1.0
 
-## Build repair
+## v0.1.0 redesign and repair (after build-fix-02)
+
+- Baseline: original v0.1.0 source archive with build-fix and build-fix-02 applied in that order; version unchanged.
+- The supplied IPS shows repeated SwiftUI scene/command graph updates until stack exhaustion. AppKit now owns application lifetime, window creation and menu commands; settings/theme updates are separated from view construction. The specific native crash is not reproduced or confirmed fixed on Linux.
+- Installed inventory is published before outdated checking and independently cross-checked with Homebrew's installed-list output. Empty, filtered and failed results are distinct; pending search/management requests are not silently discarded.
+- Main, inspector, settings, about, operation output and app-owned dialogs use common 30-point fields/buttons, 32-point rows, 6-point corners, 13-point text, 15-point icons and monochrome surfaces. The OS retains its own native menu, dialog, file-picker and progress rendering.
+- Onyx reference: outer 112-unit shell, 137.931-unit canvas, 27-unit radius, inset screen, and 7.65/6.8-unit stroke weights. The distinctive cube is retained with comparable symbol width and inverted theme colors. Finder/unlaunched bundle icons cannot change dynamically.
+- DMG: reused the actual generic Portlane source arrow assets and adapted its exact verified Finder layout. The uploaded older installer screenshot shows additional header/footer text from a different implementation; the recovered Portlane source is arrow-only and is the reference used here.
+- CI launches the signed app, constructs real windows and native menus, performs read-only inventory startup and waits for a success marker before DMG packaging. Native GUI checks still require macOS.
+
+## Prior build repair
 
 GitHub Actions run 141837705365 compiled both release architectures successfully and passed all five XCTest tests. Packaging stopped at universal binary verification because the lipo input file followed the architecture list. Both verification commands are corrected. Static checks and a clean patch application passed; native packaging remains pending CI. The version remains 0.1.0.
 
@@ -15,12 +25,12 @@ GitHub Actions run 141837705365 compiled both release architectures successfully
 
 - PASS: Python static validation of even patch number, script syntax, icon SVGs, release safeguards and universal verification commands.
 - PASS: YAML workflow parsing and Bash syntax of every workflow shell block.
-- PASS: source archive integrity checks and extraction/file comparison performed before delivery.
+- PASS: recovered archive and both incremental patches; verified clean baseline and incremental patch application. Portlane DMG artwork hashes and dimensions compared against source.
 - NOT RUN: Swift compile, Swift XCTest, native Homebrew integration, AppKit/SwiftUI launch, macOS GUI acceptance, signing, DMG creation/mount and GitHub publishing. Swift and macOS SDKs were unavailable.
 
 ## GitHub checks
 
-The workflow runs XCTest, including a read-only Homebrew inventory parser integration test, then builds both architectures, verifies signing and the Finder layout of the mounted DMG, and checks the release artifact digest before publishing. No release is published if these steps fail. The workflow and tests are supplied but have not been executed by the source-preparation environment.
+The workflow runs XCTest, including a read-only Homebrew inventory parser integration test, then builds both architectures, runs the signed app launch smoke test, verifies signing and the Finder layout of the mounted DMG, and checks the release artifact digest before publishing. No release is published if these steps fail. The workflow and tests are supplied but have not been executed by the source-preparation environment.
 
 ## Native acceptance checklist (not yet exercised)
 
