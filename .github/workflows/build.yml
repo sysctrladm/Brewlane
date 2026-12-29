@@ -26,6 +26,10 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           (( 10#${version##*.} % 2 == 0 ))
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Validate packaging Swift scripts
+        run: |
+          swiftc -typecheck scripts/icons.swift
+          swiftc -typecheck scripts/background.swift
       - name: Test
         run: |
           swift --version

@@ -2,7 +2,7 @@ import AppKit
 let output = CommandLine.arguments[1]
 func draw(_ size: Int, dark: Bool, path: String) throws {
     let d = CGFloat(size)
-    let b = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:size,pixelsHigh:size,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
+    let b = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:size,pixelsHigh:size,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep:b)
     let t = NSAffineTransform(); t.scale(by:d/128); t.concat()
@@ -15,7 +15,7 @@ func draw(_ size: Int, dark: Bool, path: String) throws {
     (dark ? NSColor.black : NSColor.white).setStroke()
     p.lineWidth=4.5; p.lineCapStyle = .round; p.lineJoinStyle = .round; p.stroke()
     NSGraphicsContext.restoreGraphicsState()
-    try b.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:path))
+    try b.representation(using:NSBitmapImageRep.FileType.png,properties:[:])!.write(to:URL(fileURLWithPath:path))
 }
 try FileManager.default.createDirectory(atPath:output+"/AppIcon.iconset",withIntermediateDirectories:true)
 for s in [16,32,128,256,512] {
