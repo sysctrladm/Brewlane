@@ -225,7 +225,7 @@ struct PackageMark: View {
                 HStack(spacing:Metrics.gap) {
                     LaneField(title:"Search packages",text:$search,symbol:"magnifyingglass",focused:$searchFocus)
                         .onSubmit { if model.page == .discover { Task { await model.discover(search) } } }
-                    LaneSegments(selection:$filter,options:[("All","All"),("Formulae","Formula"),("Casks","Cask")]).frame(width:200)
+                    LaneSegments(selection:$filter,options:[("All","All"),("Formulae","Formula"),("Casks","Cask")])
                 }
                 if model.page == .installed && model.hideDependencies && model.inventory.contains(where: \.dependency) {
                     HStack { Text("Dependencies hidden").foregroundStyle(.secondary); Spacer(); Button("Show All") { model.hideDependencies = false; model.saveSettings() } }

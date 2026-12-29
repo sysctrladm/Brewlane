@@ -1,4 +1,11 @@
-# Validation — Brewlane 0.1.10
+# Validation — Brewlane 0.1.12
+
+## v0.1.12
+
+- Baseline: the exact previously delivered revised v0.1.10 patch, including the update popup and package-list action footer. Verified the baseline diff against the saved patch.
+- Static validation, clean incremental patch application and CI shell syntax checks are performed locally.
+- Adaptive filters acceptance (not run here): on Installed, Updates and Discover, switch All, Formulae and Casks in light/dark appearances. Verify each label has equal horizontal padding, widths and search field position do not change on selection, the outer border is 30 points high, and keyboard/VoiceOver selected state is correct at minimum window size.
+- Native Swift compilation, XCTest, rendering and DMG packaging are unverified locally and remain part of the existing GitHub workflow and macOS acceptance checks.
 
 ## v0.1.10
 

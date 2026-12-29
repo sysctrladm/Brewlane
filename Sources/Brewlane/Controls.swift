@@ -306,18 +306,39 @@ private final class FlatMenuPanel: NSPanel {
 struct LaneSegments: View {
     @Binding var selection: String
     let options: [(String,String)]
+    private let horizontalPadding: CGFloat = 14
+    private let inset: CGFloat = 2
+    private let selectedRadius: CGFloat = 4
+
     var body: some View {
-        HStack(spacing:4) {
+        HStack(spacing:0) {
             ForEach(options.indices,id:\.self) { index in
                 let option = options[index]
+                let isSelected = selection == option.1
                 Button { selection = option.1 } label: {
-                    Text(option.0).font(.system(size:Metrics.font,weight:selection == option.1 ? .semibold : .regular))
-                        .frame(maxWidth:.infinity).frame(height:Metrics.control)
-                        .background(selection == option.1 ? Color.laneSelected : .clear,in:RoundedRectangle(cornerRadius:Metrics.radius))
+                    // The invisible semibold label reserves the same natural
+                    // width in both states; the visible overlay cannot resize it.
+                    Text(option.0).font(.system(size:Metrics.font,weight:.semibold))
+                        .fixedSize()
+                        .hidden()
+                        .accessibilityHidden(true)
+                        .overlay {
+                            Text(option.0).font(.system(size:Metrics.font,weight:isSelected ? .semibold : .medium))
+                                .fixedSize()
+                        }
+                        .padding(.horizontal,horizontalPadding)
+                        .frame(height:Metrics.control - 2 * inset)
+                        .background(isSelected ? Color.laneSelected : .clear,in:RoundedRectangle(cornerRadius:selectedRadius))
                         .contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityAddTraits(selection == option.1 ? .isSelected : [])
+                }.buttonStyle(.plain)
+                    .accessibilityLabel(option.0)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
+        .padding(inset)
+        .frame(height:Metrics.control)
+        .modifier(LaneFrame())
+        .fixedSize(horizontal:true,vertical:false)
     }
 }
 struct LaneNavRow: View {

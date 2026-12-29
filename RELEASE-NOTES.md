@@ -1,3 +1,10 @@
+# Brewlane v0.1.12
+
+- Use one outlined segmented control for All, Formulae and Casks, with 30-point overall height, 14-point horizontal padding per label, 6-point outer corners and 4-point selected corners.
+- Reserve each label's natural semibold width, avoiding layout shifts when selection changes. Retain the adaptive monochrome palette and current filtering behavior.
+
+No changes to the existing v0.1.10 update popup, package action footer, Homebrew operations or build workflow.
+
 # Brewlane v0.1.10
 
 - Replace the full-width update banner with a compact Mailane-style notification inside the main window. It is 310 points wide with 10-point right and bottom margins above the status bar.

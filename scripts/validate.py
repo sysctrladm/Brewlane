@@ -76,6 +76,21 @@ assert footer.index('Divider()') < footer.index(upgrade) < footer.index('.modifi
 assert 'model.propose("upgrade",(chosen.isEmpty ? model.updates : chosen).filter { !$0.pinned })' in footer
 assert '.disabled(model.busy || (chosen.isEmpty ? model.updates : chosen).filter{ !$0.pinned }.isEmpty)' in footer
 controls = (root / 'Sources/Brewlane/Controls.swift').read_text()
+# Adaptive segmented filter: semibold sizing remains independent of selection.
+segments = controls.split('struct LaneSegments: View {',1)[1].split('struct LaneNavRow:',1)[0]
+assert 'private let horizontalPadding: CGFloat = 14' in segments
+assert 'private let inset: CGFloat = 2' in segments
+assert 'private let selectedRadius: CGFloat = 4' in segments
+assert 'HStack(spacing:0)' in segments
+assert 'Text(option.0).font(.system(size:Metrics.font,weight:.semibold))' in segments
+assert '.hidden()' in segments and '.overlay {' in segments
+assert '.padding(.horizontal,horizontalPadding)' in segments
+assert '.frame(height:Metrics.control - 2 * inset)' in segments
+assert '.frame(height:Metrics.control)' in segments and '.modifier(LaneFrame())' in segments
+assert '.fixedSize(horizontal:true,vertical:false)' in segments
+assert '.accessibilityAddTraits(isSelected ? .isSelected : [])' in segments
+assert 'LaneSegments(selection:$filter,options:[("All","All"),("Formulae","Formula"),("Casks","Cask")])' in app
+assert 'LaneSegments(selection:$filter,options:[("All","All"),("Formulae","Formula"),("Casks","Cask")]).frame' not in app
 assert 'class FlatMenuPanel: NSPanel' in controls
 assert '.popover(' not in controls and 'LaneFrame(selected:expanded)' not in controls
 assert 'let width = min(trigger.width,visible.width)' in controls
