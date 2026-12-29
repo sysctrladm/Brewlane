@@ -68,45 +68,239 @@ struct LaneField: View {
         }.padding(.horizontal,10).frame(height:Metrics.control).modifier(LaneFrame(focused:focused))
     }
 }
-struct LaneMenu<Content: View>: View {
+// Shared flat dropdown. The child panel uses public AppKit APIs instead of a
+// popover (which always supplies its own arrow and appearance).
+@MainActor struct LaneMenuItem {
+    let title: String
+    var selected = false
+    var enabled = true
+    var destructive = false
+    var action: (() -> Void)?
+
+    init(_ title: String, selected: Bool = false, enabled: Bool = true, destructive: Bool = false, action: @escaping () -> Void) {
+        self.title = title; self.selected = selected; self.enabled = enabled; self.destructive = destructive; self.action = action
+    }
+    private init() { title = ""; action = nil }
+    static var divider: LaneMenuItem { LaneMenuItem() }
+}
+
+@MainActor struct LaneMenu: View {
     let title: String
     var width: CGFloat? = nil
-    var fullWidth: Bool = false
-    let content: () -> Content
+    var fullWidth = false
+    let items: [LaneMenuItem]
     @State private var expanded = false
     @Environment(\.isEnabled) private var enabled
-    init(title:String,width:CGFloat? = nil,fullWidth:Bool = false,@ViewBuilder content:@escaping () -> Content) { self.title=title; self.width=width; self.fullWidth=fullWidth; self.content=content }
+    init(title:String,width:CGFloat? = nil,fullWidth:Bool = false,items:[LaneMenuItem]) {
+        self.title = title; self.width = width; self.fullWidth = fullWidth; self.items = items
+    }
     var body: some View {
         Button { expanded.toggle() } label: {
             HStack(spacing:Metrics.gap) {
-                Text(title).lineLimit(1)
+                Text(title).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength:4)
                 Image(systemName:"chevron.down").font(.system(size:10,weight:.medium))
             }.font(.system(size:Metrics.font)).padding(.horizontal,10)
                 .frame(height:Metrics.control).frame(width:width)
                 .frame(maxWidth:fullWidth ? .infinity : nil)
-                .modifier(LaneFrame(selected:expanded))
+                .modifier(LaneFrame())
         }.buttonStyle(.plain).opacity(enabled ? 1 : 0.45)
             .fixedSize(horizontal:width == nil && !fullWidth,vertical:true)
             .accessibilityLabel(title).accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            .popover(isPresented:$expanded,arrowEdge:.bottom) {
-                VStack(alignment:.leading,spacing:4) { content() }
-                    .buttonStyle(LaneMenuOptionStyle(dismiss:{expanded=false}))
-                    .padding(8).frame(minWidth:width ?? 160,maxWidth:360)
-                    .background(Color.laneBackground)
-            }
+            .background(LaneMenuAnchor(expanded:$expanded,enabled:enabled,items:items))
+            .onChange(of:enabled) { _,value in if !value { expanded = false } }
+            .onDisappear { expanded = false }
     }
 }
-private struct LaneMenuOptionStyle: PrimitiveButtonStyle {
-    let dismiss: () -> Void
-    func makeBody(configuration: Configuration) -> some View {
-        Button { configuration.trigger(); dismiss() } label: {
-            configuration.label
-            .foregroundStyle(Color.primary)
-            .frame(maxWidth:.infinity,alignment:.leading)
-            .padding(.horizontal,8).frame(minHeight:Metrics.control)
-            .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+
+@MainActor private struct FlatMenuContents: View {
+    let items: [LaneMenuItem]
+    let keyboardIndex: Int?
+    let choose: (Int) -> Void
+    var body: some View {
+        ScrollView {
+            VStack(spacing:2) {
+                ForEach(items.indices,id:\.self) { i in
+                    let item = items[i]
+                    if item.action == nil {
+                        Divider().frame(height:1)
+                    } else {
+                        FlatMenuRow(item:item,keyboardFocused:keyboardIndex == i) { choose(i) }
+                    }
+                }
+            }.padding(4)
+        }.scrollIndicators(.hidden)
+            .background(Color.laneBackground)
+            .clipShape(RoundedRectangle(cornerRadius:Metrics.radius))
+            .overlay(RoundedRectangle(cornerRadius:Metrics.radius).strokeBorder(Color.laneBorder,lineWidth:1))
+    }
+}
+
+@MainActor private struct FlatMenuRow: View {
+    let item: LaneMenuItem
+    let keyboardFocused: Bool
+    let action: () -> Void
+    @State private var hovered = false
+    init(item:LaneMenuItem,keyboardFocused:Bool,action:@escaping () -> Void) {
+        self.item = item; self.keyboardFocused = keyboardFocused; self.action = action
+    }
+    var body: some View {
+        Button(role:item.destructive ? .destructive : nil,action:action) {
+            Text(item.title).font(.system(size:Metrics.font))
+                .foregroundStyle(Color.primary).lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth:.infinity,alignment:.leading)
+                .padding(.horizontal,8).frame(height:Metrics.control)
+                .background(item.selected || hovered || keyboardFocused ? Color.laneSelected : .clear,
+                            in:RoundedRectangle(cornerRadius:4))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(!item.enabled)
+            .opacity(item.enabled ? 1 : 0.45)
+            .onHover { hovered = $0 && item.enabled }
+            .help(item.title)
+            .accessibilityAddTraits(item.selected ? .isSelected : [])
+    }
+}
+
+private final class FlatMenuPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+@MainActor private struct LaneMenuAnchor: NSViewRepresentable {
+    @Binding var expanded: Bool
+    let enabled: Bool
+    let items: [LaneMenuItem]
+    func makeNSView(context: Context) -> NSView { NSView(frame:.zero) }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func updateNSView(_ view: NSView, context: Context) {
+        let c = context.coordinator
+        c.expanded = $expanded
+        c.items = items
+        c.enabled = enabled
+        if expanded && enabled && !items.isEmpty {
+            // Defer window creation until the SwiftUI layout pass has completed.
+            if c.panel == nil {
+                DispatchQueue.main.async { [weak c, weak view] in
+                    guard let c, let view, c.expanded?.wrappedValue == true, c.enabled, c.panel == nil else { return }
+                    c.show(from:view)
+                }
+            } else { c.refreshContents() }
+        } else { c.dismiss(updateBinding:false) }
+    }
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+        coordinator.expanded = nil
+        coordinator.dismiss(updateBinding:false)
+    }
+
+    @MainActor final class Coordinator: NSObject {
+        var expanded: Binding<Bool>?
+        var items: [LaneMenuItem] = []
+        var enabled = true
+        fileprivate var panel: FlatMenuPanel?
+        private weak var anchor: NSView?
+        private weak var parent: NSWindow?
+        private var monitor: Any?
+        private var keyboardIndex: Int?
+
+        private func contents() -> FlatMenuContents {
+            FlatMenuContents(items:items,keyboardIndex:keyboardIndex) { [weak self] in self?.choose($0) }
+        }
+        func refreshContents() {
+            if let i = keyboardIndex, !items.indices.contains(i) { keyboardIndex = nil }
+            if let host = panel?.contentView as? NSHostingView<FlatMenuContents> { host.rootView = contents() }
+        }
+        func show(from view: NSView) {
+            guard let window = view.window, view.bounds.width > 0,
+                  let screen = window.screen ?? NSScreen.main else {
+                expanded?.wrappedValue = false; return
+            }
+            let trigger = window.convertToScreen(view.convert(view.bounds,to:nil))
+            let visible = screen.visibleFrame
+            let width = min(trigger.width,visible.width)
+            let rowHeight = items.reduce(CGFloat(8)) { $0 + ($1.action == nil ? 1 : Metrics.control) }
+            let desired = rowHeight + CGFloat(max(0,items.count-1))*2 + 2
+            let below = max(0,trigger.minY-visible.minY-4)
+            let above = max(0,visible.maxY-trigger.maxY-4)
+            let openBelow = below >= desired || below >= above
+            let height = min(desired,openBelow ? below : above)
+            guard height >= Metrics.control else { expanded?.wrappedValue = false; return }
+            let x = min(max(trigger.minX,visible.minX),visible.maxX-width)
+            let y = openBelow ? trigger.minY-height-4 : trigger.maxY+4
+            let rect = NSRect(x:x,y:y,width:width,height:height)
+            let popup = FlatMenuPanel(contentRect:rect,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+            popup.isReleasedWhenClosed = false
+            popup.backgroundColor = .clear
+            popup.isOpaque = false
+            popup.hasShadow = true
+            popup.appearance = window.effectiveAppearance
+            popup.contentView = NSHostingView(rootView:contents())
+            popup.setFrame(rect,display:false)
+            anchor = view; parent = window; panel = popup
+            window.addChildWindow(popup,ordered:.above)
+            let mask: NSEvent.EventTypeMask = [.leftMouseDown,.rightMouseDown,.otherMouseDown,.keyDown,.scrollWheel]
+            monitor = NSEvent.addLocalMonitorForEvents(matching:mask) { [weak self] event in
+                guard let self else { return event }; return self.handle(event)
+            }
+            let center = NotificationCenter.default
+            center.addObserver(self,selector:#selector(parentChanged(_:)),name:NSWindow.willCloseNotification,object:window)
+            center.addObserver(self,selector:#selector(parentChanged(_:)),name:NSWindow.didMoveNotification,object:window)
+            center.addObserver(self,selector:#selector(parentChanged(_:)),name:NSWindow.didResizeNotification,object:window)
+            center.addObserver(self,selector:#selector(parentChanged(_:)),name:NSWindow.didMiniaturizeNotification,object:window)
+            center.addObserver(self,selector:#selector(parentChanged(_:)),name:NSApplication.didResignActiveNotification,object:nil)
+            popup.makeKeyAndOrderFront(nil)
+        }
+        @objc private func parentChanged(_ notification: Notification) {
+            dismiss(restoreFocus:notification.name != NSApplication.didResignActiveNotification && notification.name != NSWindow.willCloseNotification && notification.name != NSWindow.didMiniaturizeNotification)
+        }
+
+        private func handle(_ event: NSEvent) -> NSEvent? {
+            guard let popup = panel else { return event }
+            if event.type == .keyDown {
+                if event.modifierFlags.contains(.command) { dismiss(); return event }
+                switch event.keyCode {
+                case 53: dismiss(); return nil // Escape
+                case 125,126:
+                    let eligible = items.indices.filter { items[$0].action != nil && items[$0].enabled }
+                    if !eligible.isEmpty {
+                        let current = keyboardIndex.flatMap { eligible.firstIndex(of:$0) }
+                        let next = current.map { min(max($0 + (event.keyCode == 125 ? 1 : -1),0),eligible.count-1) }
+                            ?? (event.keyCode == 125 ? 0 : eligible.count-1)
+                        keyboardIndex = eligible[next]; refreshContents()
+                    }
+                    return nil
+                case 36,76,49: // Return, keypad Enter, Space
+                    if let i = keyboardIndex ?? items.indices.first(where:{items[$0].selected && items[$0].enabled}) { choose(i); return nil }
+                    if let i = items.indices.first(where:{items[$0].action != nil && items[$0].enabled}) { choose(i); return nil }
+                    return nil
+                default:
+                    if event.keyCode == 48 { dismiss(); return event } // Tab returns to normal navigation
+                    return event
+                }
+            }
+            if event.window === popup { return event }
+            // Clicking the trigger closes the dropdown without toggling it open again.
+            let onTrigger = event.type == .leftMouseDown && event.window === parent
+                && (anchor.map { $0.bounds.contains($0.convert(event.locationInWindow,from:nil)) } ?? false)
+            dismiss()
+            return onTrigger ? nil : event
+        }
+        private func choose(_ i: Int) {
+            guard items.indices.contains(i), items[i].enabled, let action = items[i].action else { return }
+            dismiss()
+            action()
+        }
+        func dismiss(updateBinding: Bool = true, restoreFocus: Bool = true) {
+            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+            NotificationCenter.default.removeObserver(self)
+            if let popup = panel {
+                let restoreKey = restoreFocus && popup.isKeyWindow && NSApp.isActive
+                parent?.removeChildWindow(popup)
+                popup.orderOut(nil); popup.contentView = nil; panel = nil
+                if restoreKey, parent?.isVisible == true { parent?.makeKey() }
+            }
+            anchor = nil; parent = nil; keyboardIndex = nil
+            if updateBinding { expanded?.wrappedValue = false }
+        }
     }
 }
 struct LaneSegments: View {

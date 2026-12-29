@@ -1,4 +1,12 @@
-# Validation — Brewlane 0.1.6
+# Validation — Brewlane 0.1.8
+
+## v0.1.8
+
+- Verified v0.1.6 patch identity and built an incremental patch.
+- Review covered shared dropdown lifecycle and focus, package matching, cache/log I/O, subprocess output, search cancellation and notifications.
+- Added XCTest regression cases for indexed package matching, exact qualified update precedence and bounded command capture.
+- Static validation and clean patch application are checked locally. Swift/XCTest, AppKit panel behavior, keyboard and VoiceOver, actual Homebrew commands and DMG packaging require native macOS verification; no Swift compiler is available here.
+- Native UI checklist: open each Settings and main-window menu in both appearances; verify same-width panel without arrow or gray trigger, selected-row highlighting, keyboard selection, outside click and Escape; change appearance, close or move parent, switch apps and check dismissal; open More Actions and confirm Uninstall still opens the existing review. Check both display edges and multiple monitors.
 
 ## v0.1.6
 

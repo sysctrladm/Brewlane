@@ -50,6 +50,12 @@ assert 'notes = read("notes.json"' in model
 assert 'forResource:"IconLight",withExtension:"png"' in model
 assert 'syncIcon(' not in launcher and 'syncIcon(' not in app
 assert 'model.applyDockIcon()' in launcher
-assert 'packageActions(p,inspector:true)' in app and 'Button("Copy Brew Command")' in app
+assert 'items:inspectorMenuItems(p)' in app and 'Button("Copy Brew Command")' in app
 assert f'?? "{version}"' in model
+controls = (root / 'Sources/Brewlane/Controls.swift').read_text()
+assert 'class FlatMenuPanel: NSPanel' in controls
+assert '.popover(' not in controls and 'LaneFrame(selected:expanded)' not in controls
+assert 'let width = min(trigger.width,visible.width)' in controls
+assert 'item.selected || hovered || keyboardFocused' in controls
+assert 'NSEvent.removeMonitor(monitor)' in controls
 print('PASS: version, shell syntax, Python syntax, icon variants and release safeguards')

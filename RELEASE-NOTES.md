@@ -1,16 +1,11 @@
-# Brewlane v0.1.6
+# Brewlane v0.1.8
 
-- Native macwindow icon for Casks; Formula icons unchanged.
-- Package inspector no longer repeats its primary action or Homepage in More Actions. Uninstalled packages show Copy Brew Command directly. The context menu retains useful actions.
-- Notes UI removed; existing notes.json contents are neither deleted nor migrated.
-- Dock icon permanently uses the original black shell and white cube; About retains its theme-aware icon.
+- All app dropdowns now use the approved flat, arrowless menu with a monochrome selected-row highlight and an unchanged trigger background. The menu matches its trigger width, fits the visible screen, and dismisses on outside click, Escape, selection, window movement, or application deactivation. Keyboard arrows and Return are supported.
+- The Homebrew installation chooser in the main header uses a fixed 230-point width so the menu can show the executable paths; other control sizes stay unchanged. Context menus remain native.
+- Indexed installed and outdated package matching replaces repeated scans of the same arrays.
+- Avoid intermediate full-cache writes during refresh; preserve immediate inventory display and persist the final result or failure.
+- Trim diagnostic logs during a single read/write cycle rather than rewriting the same file twice.
+- Bound streaming command-output allocations and final mutation-output capture; JSON queries and diagnostic reports retain full output.
+- Skip obsolete Discover work between formula and cask commands, use one runner snapshot per search, and treat failed full-catalog commands as errors. Recheck notification preference after permission prompts.
 
-Audit corrections:
-- Discard inspection results invalidated by inventory refresh or installation changes. Clear pending inspection and retry state when switching Homebrew installations.
-- Reconcile Discover installation state with current inventory; retain fetched details across repeat searches, avoid duplicate qualified/unqualified packages, and handle uniquely matched tapped packages in outdated results.
-- Persist whether the last outdated check succeeded, rather than inferring success from an older timestamp. The menu bar no longer advertises unverified update counts.
-- Only reveal an existing absolute installed location in Finder; prevent malformed relative paths from reaching disk-size inspection.
-- Guard reports, cleanup and Brewfile import/export against conflicting pending plans. Disable uninstall review while an operation is busy.
-- Do not publish automatic application update results if automatic checking was disabled while the request was in flight.
-
-GitHub Actions remains responsible for native macOS tests, universal binaries, launch and DMG verification.
+No new dependencies, changes to icon assets, or changes to destructive-operation confirmations. Native verification remains in GitHub Actions.

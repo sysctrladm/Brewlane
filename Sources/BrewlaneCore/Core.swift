@@ -98,12 +98,16 @@ public enum BrewParser {
     }
     public static func mergeInstalled(_ details: [PackageItem], listed: [PackageItem]) -> [PackageItem] {
         var items = details
+        var identities = Set(details.map(\.id))
+        var shortCounts = Dictionary(grouping:details) { $0.kind.rawValue + ":" + shortToken($0.token) }.mapValues { $0.count }
         for candidate in listed {
-            let exact = items.contains { $0.id == candidate.id }
-            let qualified = !candidate.token.contains("/") && items.filter {
-                $0.kind == candidate.kind && $0.token.split(separator:"/").last.map(String.init) == candidate.token
-            }.count == 1
-            if !exact && !qualified { items.append(candidate) }
+            let key = candidate.kind.rawValue + ":" + shortToken(candidate.token)
+            let qualified = !candidate.token.contains("/") && shortCounts[key] == 1
+            if !identities.contains(candidate.id) && !qualified {
+                items.append(candidate)
+                identities.insert(candidate.id)
+                shortCounts[key,default:0] += 1
+            }
         }
         return items.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
@@ -131,20 +135,21 @@ public enum BrewParser {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let f = root["formulae"] as? [[String: Any]], let c = root["casks"] as? [[String: Any]] else { throw BrewError.malformed }
         let shortCounts = Dictionary(grouping:items) { $0.kind.rawValue + ":" + shortToken($0.token) }.mapValues { $0.count }
+        // Index rows once instead of scanning every outdated row for every package.
+        var byID: [String:[String:Any]] = [:]
+        for (kind,rows) in [(Kind.formula,f),(.cask,c)] {
+            for row in rows {
+                let full = string(row["full_name"]).isEmpty ? string(row["full_token"]) : string(row["full_name"])
+                let name = string(row["name"]).isEmpty ? string(row["token"]) : string(row["name"])
+                let token = full.isEmpty ? name : full
+                let id = kind.rawValue + ":" + token
+                if !token.isEmpty && byID[id] == nil { byID[id] = row }
+            }
+        }
         for i in items.indices {
             let p = items[i]
-            let rows = p.kind == .formula ? f : c
-            let row = rows.first { r in
-                let full = string(r["full_name"]).isEmpty ? string(r["full_token"]) : string(r["full_name"])
-                let name = string(r["name"]).isEmpty ? string(r["token"]) : string(r["name"])
-                return (full.isEmpty ? name : full) == p.token
-            } ?? rows.first { r in
-                let full = string(r["full_name"]).isEmpty ? string(r["full_token"]) : string(r["full_name"])
-                let name = string(r["name"]).isEmpty ? string(r["token"]) : string(r["name"])
-                let token = full.isEmpty ? name : full
-                return !token.contains("/") && token == shortToken(p.token)
-                    && shortCounts[p.kind.rawValue + ":" + token] == 1
-            }
+            let key = p.kind.rawValue + ":" + shortToken(p.token)
+            let row = byID[p.id] ?? (shortCounts[key] == 1 ? byID[key] : nil)
             items[i].outdated = row != nil
             if let row, let version = row["current_version"] as? String { items[i].available = version }
         }
@@ -207,7 +212,7 @@ public struct BrewRunner: Sendable {
         #endif
         return paths.filter { FileManager.default.isExecutableFile(atPath: $0) }
     }
-    public func run(_ arguments: [String], allowed: Set<Int32> = [0], timeout: TimeInterval? = nil, onOutput: (@Sendable (String) -> Void)? = nil) async throws -> CommandResult {
+    public func run(_ arguments: [String], allowed: Set<Int32> = [0], timeout: TimeInterval? = nil, captureFullOutput: Bool = true, onOutput: (@Sendable (String) -> Void)? = nil) async throws -> CommandResult {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
@@ -235,6 +240,16 @@ public struct BrewRunner: Sendable {
                     let or = try FileHandle(forReadingFrom:out), er = try FileHandle(forReadingFrom:err)
                     defer { try? or.close(); try? er.close() }
                     var tail = Data()
+                    // The writer can accumulate megabytes between polls. Seek directly to
+                    // the latest bytes instead of allocating all appended output.
+                    func readTail(_ handle: FileHandle, limit: UInt64 = 65536) throws -> Data {
+                        let previous = try handle.offset()
+                        let end = try handle.seekToEnd()
+                        let start = max(min(previous,end),end > limit ? end-limit : 0)
+                        try handle.seek(toOffset:start)
+                        guard end > start else { return Data() }
+                        return try handle.read(upToCount:Int(end-start)) ?? Data()
+                    }
                     var deadline = timeout.map { ProcessInfo.processInfo.systemUptime + $0 }
                     if deadline == nil && (arguments.contains("--dry-run") || ["info","list","outdated","search","formulae","casks","--cache","--cellar","--caskroom","doctor","vulns"].contains(arguments.first ?? "") || arguments == ["services","list","--json"] || arguments == ["tap"] || self.path == "/usr/bin/du") {
                         deadline = ProcessInfo.processInfo.systemUptime + 120
@@ -245,7 +260,7 @@ public struct BrewRunner: Sendable {
                             timedOut = true; process.terminate(); break
                         }
                         if let onOutput {
-                            let a = (try? or.readToEnd()) ?? Data(), b = (try? er.readToEnd()) ?? Data()
+                            let a = (try? readTail(or)) ?? Data(), b = (try? readTail(er)) ?? Data()
                             if !a.isEmpty || !b.isEmpty {
                                 tail.append(a); tail.append(b)
                                 if tail.count > 65536 { tail = Data(tail.suffix(65536)) }
@@ -262,7 +277,12 @@ public struct BrewRunner: Sendable {
                         process.waitUntilExit(); throw BrewError.timedOut
                     }
                     process.waitUntilExit()
-                    let result = CommandResult(status: process.terminationStatus, stdout: String(decoding: try Data(contentsOf: out), as: UTF8.self), stderr: String(decoding: try Data(contentsOf: err), as: UTF8.self))
+                    func captured(_ url: URL, handle: FileHandle) throws -> String {
+                        if captureFullOutput { return String(decoding:try Data(contentsOf:url),as:UTF8.self) }
+                        try handle.seek(toOffset:0)
+                        return String(decoding:try readTail(handle),as:UTF8.self)
+                    }
+                    let result = CommandResult(status:process.terminationStatus,stdout:try captured(out,handle:or),stderr:try captured(err,handle:er))
                     onOutput?(String((result.stdout + "\n" + result.stderr).suffix(16000)))
                     guard allowed.contains(result.status) else { throw BrewError.failed(result.status, result.stderr + "\n" + result.stdout) }
                     continuation.resume(returning: result)

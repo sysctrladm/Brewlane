@@ -94,6 +94,34 @@ final class CoreTests: XCTestCase {
         try BrewParser.applyOutdated(data,to:&items)
         XCTAssertFalse(items.contains(where: \.outdated))
     }
+    func testIndexedInventoryMergeKeepsKindsAndQualifiedNames() {
+        let a = PackageItem(token:"vendor/repo/tool",name:"tool",kind:.formula)
+        let b = PackageItem(token:"tool",name:"tool",kind:.cask)
+        let c = PackageItem(token:"tool",name:"tool",kind:.formula)
+        let result = BrewParser.mergeInstalled([a],[b,c,b])
+        XCTAssertEqual(Set(result.map(\.id)),Set([a.id,b.id]))
+        XCTAssertEqual(result.count,2)
+    }
+    func testOutdatedExactIdentityWins() throws {
+        var items = [
+            PackageItem(token:"vendor/repo/tool",name:"tool",kind:.formula),
+            PackageItem(token:"tool",name:"tool",kind:.cask)
+        ]
+        let data = Data(#"{"formulae":[{"name":"tool","current_version":"2"},{"full_name":"vendor/repo/tool","current_version":"3"}],"casks":[{"name":"tool","current_version":"4"}]}"#.utf8)
+        try BrewParser.applyOutdated(data,to:&items)
+        XCTAssertEqual(items.map(\.available),["3","4"])
+    }
+    func testBoundedCommandCaptureRetainsTail() async throws {
+        let payload = String(repeating:"a",count:80000)+"END"
+        let r = BrewRunner(path:"/usr/bin/printf")
+        let args = ["%s",payload]
+        let full = try await r.run(args)
+        XCTAssertEqual(full.stdout,payload)
+        let bounded = try await r.run(args,captureFullOutput:false)
+        XCTAssertEqual(bounded.stdout.count,65536)
+        XCTAssertTrue(bounded.stdout.hasSuffix("END"))
+        XCTAssertEqual(bounded.stderr,"")
+    }
     func testRealHomebrewInventoryWhenEnabled() async throws {
         guard ProcessInfo.processInfo.environment["BREWLANE_INTEGRATION"] == "1" else { throw XCTSkip("Read-only Homebrew integration is opt-in.") }
         guard let path = BrewRunner.detected().first else { return XCTFail("No Homebrew on runner") }

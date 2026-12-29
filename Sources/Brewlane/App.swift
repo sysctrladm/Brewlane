@@ -159,7 +159,7 @@ struct PackageMark: View {
             Text(model.page.rawValue).font(.system(size:18,weight:.semibold))
             Spacer()
             if model.paths.count > 1 {
-                LaneMenu(title:"Homebrew") { ForEach(model.paths,id:\.self) { path in Button(path) { model.setPath(path) } } }.help(model.path).disabled(model.busy)
+                LaneMenu(title:"Homebrew",width:230,items:model.paths.map { path in LaneMenuItem(path,selected:path == model.path) { model.setPath(path) } }).help(model.path).disabled(model.busy)
             }
             LaneIcon(symbol:"arrow.clockwise",help:"Refresh",action:refresh).disabled(model.busy || model.path.isEmpty)
             if isPackages { LaneIcon(symbol:"sidebar.right",help:"Toggle Inspector") { showInspector.toggle() } }
@@ -332,21 +332,37 @@ struct PackageMark: View {
 
     // Context menus retain their complete set of actions; the inspector already
     // exposes the homepage and primary action, so those are not repeated there.
-    @ViewBuilder func packageActions(_ p: PackageItem, inspector: Bool = false) -> some View {
+    @ViewBuilder func packageActions(_ p: PackageItem) -> some View {
         if p.installed.isEmpty {
-            if !inspector { Button("Install") { model.propose("install",[p]) }.disabled(model.busy) }
+            Button("Install") { model.propose("install",[p]) }.disabled(model.busy)
         } else {
-            if p.outdated && !p.pinned && !inspector { Button("Upgrade") { model.propose("upgrade",[p]) }.disabled(model.busy) }
-            if !inspector || primaryAction(p) != "reinstall" {
-                Button("Reinstall") { model.propose("reinstall",[p]) }.disabled(model.busy)
-            }
+            if p.outdated && !p.pinned { Button("Upgrade") { model.propose("upgrade",[p]) }.disabled(model.busy) }
+            Button("Reinstall") { model.propose("reinstall",[p]) }.disabled(model.busy)
             if p.kind == .formula { Button(p.pinned ? "Unpin Version" : "Pin Version") { model.propose(p.pinned ? "unpin" : "pin",[p]) }.disabled(model.busy) }
         }
-        if !inspector || (!p.installed.isEmpty && (primaryAction(p) != "reinstall" || p.kind == .formula)) { Divider() }
+        Divider()
         Button("Copy Brew Command") { copyBrewCommand(p) }
-        if !inspector, let url = URL(string:p.homepage), ["https","http"].contains(url.scheme ?? "") { Button("Open Homepage") { NSWorkspace.shared.open(url) } }
+        if let url = URL(string:p.homepage), ["https","http"].contains(url.scheme ?? "") { Button("Open Homepage") { NSWorkspace.shared.open(url) } }
         if let location = installedLocation(p) { Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([location]) } }
         if !p.installed.isEmpty { Divider(); Button("Uninstall",role:.destructive) { model.propose("uninstall",[p]) }.disabled(model.busy) }
+    }
+
+    private func inspectorMenuItems(_ p: PackageItem) -> [LaneMenuItem] {
+        var items: [LaneMenuItem] = []
+        if primaryAction(p) != "reinstall" {
+            items.append(LaneMenuItem("Reinstall") { model.propose("reinstall",[p]) })
+        }
+        if p.kind == .formula {
+            items.append(LaneMenuItem(p.pinned ? "Unpin Version" : "Pin Version") { model.propose(p.pinned ? "unpin" : "pin",[p]) })
+        }
+        if !items.isEmpty { items.append(.divider) }
+        items.append(LaneMenuItem("Copy Brew Command") { copyBrewCommand(p) })
+        if let location = installedLocation(p) {
+            items.append(LaneMenuItem("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([location]) })
+        }
+        items.append(.divider)
+        items.append(LaneMenuItem("Uninstall",destructive:true) { model.propose("uninstall",[p]) })
+        return items
     }
 
     @ViewBuilder private func inspectorActions(_ p: PackageItem) -> some View {
@@ -356,7 +372,7 @@ struct PackageMark: View {
             Button("Copy Brew Command") { copyBrewCommand(p) }
                 .buttonStyle(LaneButtonStyle(fullWidth:true))
         } else {
-            LaneMenu(title:"More Actions",fullWidth:true) { packageActions(p,inspector:true) }.disabled(model.busy)
+            LaneMenu(title:"More Actions",fullWidth:true,items:inspectorMenuItems(p)).disabled(model.busy)
         }
         if p.kind == .formula && !p.installed.isEmpty {
             Button("Security Findings") { Task { await model.report(["vulns","--json",p.token],title:"Security findings") } }.buttonStyle(LaneButtonStyle(fullWidth:true)).disabled(model.busy)

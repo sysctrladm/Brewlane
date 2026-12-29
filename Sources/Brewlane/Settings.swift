@@ -114,7 +114,7 @@ import BrewlaneCore
             LaneToggle(title:"Show menu bar icon",value:$model.menuBar)
             Divider()
             setting("Startup page") {
-                LaneMenu(title:model.startupPage,width:150) { ForEach(Page.allCases) { p in Button(p.rawValue) { model.startupPage = p.rawValue } } }
+                LaneMenu(title:model.startupPage,width:150,items:Page.allCases.map { p in LaneMenuItem(p.rawValue,selected:model.startupPage == p.rawValue) { model.startupPage = p.rawValue } })
             }
             Divider()
             LaneToggle(title:"Hide dependencies in Installed",value:$model.hideDependencies)
@@ -134,11 +134,10 @@ import BrewlaneCore
     private var packageUpdatePreferences: some View {
         LaneSection(title:"Package updates") {
             setting("Check every") {
-                LaneMenu(title:model.interval == 0 ? "Manually" : "\(model.interval) hour"+(model.interval == 1 ? "" : "s"),width:150) {
-                    ForEach([1,6,12,24,0],id:\.self) { value in
-                        Button(value == 0 ? "Manually" : "\(value) hour"+(value == 1 ? "" : "s")) { model.interval=value }
-                    }
-                }
+                LaneMenu(title:model.interval == 0 ? "Manually" : "\(model.interval) hour"+(model.interval == 1 ? "" : "s"),width:150,
+                         items:[1,6,12,24,0].map { value in
+                    LaneMenuItem(value == 0 ? "Manually" : "\(value) hour"+(value == 1 ? "" : "s"),selected:model.interval == value) { model.interval=value }
+                })
             }
             Divider()
             LaneToggle(title:"Package update notifications",value:$model.notifications)
@@ -150,7 +149,7 @@ import BrewlaneCore
     private var appearancePage: some View {
         VStack(alignment:.leading,spacing:Metrics.margin) {
             LaneSection(title:"") {
-                setting("Appearance") { LaneMenu(title:model.appearance,width:150) { ForEach(["System","Light","Dark"],id:\.self) { value in Button(value) { model.appearance = value } } } }
+                setting("Appearance") { LaneMenu(title:model.appearance,width:150,items:["System","Light","Dark"].map { value in LaneMenuItem(value,selected:model.appearance == value) { model.appearance = value } }) }
             }
         }
     }
@@ -165,11 +164,9 @@ import BrewlaneCore
                 }
                 HStack(spacing:Metrics.gap) {
                     if model.paths.count > 1 {
-                        LaneMenu(title:model.path.isEmpty ? "Not found" : model.path,fullWidth:true) {
-                            ForEach(model.paths,id:\.self) { path in
-                                Button(path) { model.setPath(path) }.disabled(path == model.path)
-                            }
-                        }.disabled(model.busy).help(model.path)
+                        LaneMenu(title:model.path.isEmpty ? "Not found" : model.path,fullWidth:true,items:model.paths.map { path in
+                            LaneMenuItem(path,selected:path == model.path) { model.setPath(path) }
+                        }).disabled(model.busy).help(model.path)
                     } else {
                         Text(model.path.isEmpty ? "Not found" : model.path)
                             .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
@@ -185,9 +182,9 @@ import BrewlaneCore
             }
             LaneSection(title:"Proxy") {
                 setting("Mode") {
-                    LaneMenu(title:proxyMode == "Inherited" ? "Inherited environment" : proxyMode,width:180) {
-                        ForEach(["System","Inherited","Custom"],id:\.self) { mode in Button(mode == "Inherited" ? "Inherited environment" : mode) { proxyMode = mode } }
-                    }
+                    LaneMenu(title:proxyMode == "Inherited" ? "Inherited environment" : proxyMode,width:180,items:["System","Inherited","Custom"].map { mode in
+                        LaneMenuItem(mode == "Inherited" ? "Inherited environment" : mode,selected:proxyMode == mode) { proxyMode = mode }
+                    })
                 }.onChange(of:proxyMode) { _,mode in
                     if mode == "System" { model.proxy="System"; model.saveSettings() }
                     else if mode == "Inherited" { model.proxy=""; model.saveSettings() }
@@ -246,9 +243,10 @@ import BrewlaneCore
                 LaneToggle(title:"Diagnostic logging",value:$model.logging)
                 Divider()
                 setting("Keep logs for") {
-                    LaneMenu(title:"\(model.retention) "+(model.retention == 1 ? "day" : "days"),width:150) {
-                        ForEach([1,3,7,14,30],id:\.self) { value in Button("\(value) "+(value == 1 ? "day" : "days")) { model.retention=value } }
-                    }
+                    LaneMenu(title:"\(model.retention) "+(model.retention == 1 ? "day" : "days"),width:150,
+                             items:[1,3,7,14,30].map { value in
+                        LaneMenuItem("\(value) "+(value == 1 ? "day" : "days"),selected:model.retention == value) { model.retention=value }
+                    })
                 }
             }
             LaneSection(title:"Diagnostics") {

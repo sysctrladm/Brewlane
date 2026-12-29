@@ -42,7 +42,7 @@ struct Plan: Identifiable {
     var reviewedCleanup = false
 }
 @MainActor final class Model: ObservableObject {
-    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.6"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.8"
     @Published var page: Page = .installed
     @Published var inventory: [PackageItem] = []
     @Published var catalog: [PackageItem] = []
@@ -195,7 +195,12 @@ struct Plan: Identifiable {
     func record(_ title: String, _ success: Bool, operation: Bool = false) {
         let event = Event(title:title,success:success)
         if operation { history.insert(event,at:0); history = Array(history.prefix(1000)); write(history,"history.json") }
-        if logging { var events = read("logs.json",as:[Event].self) ?? []; events.append(operation ? Event(title:"Package or management operation",success:success) : event); write(Array(events.suffix(2000)),"logs.json"); pruneLogs() }
+        if logging {
+            let cutoff = Date().addingTimeInterval(-Double(retention)*86400)
+            var events = read("logs.json",as:[Event].self) ?? []
+            events.append(operation ? Event(title:"Package or management operation",success:success) : event)
+            write(Array(events.filter { $0.time >= cutoff }.suffix(2000)),"logs.json")
+        }
     }
     func logText() -> String {
         (read("logs.json",as:[Event].self) ?? []).map { "\($0.time.formatted())  \($0.success ? "INFO" : "ERROR")  \($0.title)" }.joined(separator:"\n")
@@ -240,7 +245,7 @@ struct Plan: Identifiable {
         } catch { infoError = error }
         // Publish valid details immediately; use independent list commands to catch
         // missing rows and recover on JSON errors. Never report a failed query as empty.
-        if infoError == nil && !result.isEmpty { inventory = result; inventoryLoaded = true; inventoryFailure = false; updateStatusKnown = false; saveCache() }
+        if infoError == nil && !result.isEmpty { inventory = result; inventoryLoaded = true; inventoryFailure = false; updateStatusKnown = false }
         do {
             let formulas = try await r.run(["list","--formula","--versions"])
             let casks = try await r.run(["list","--cask","--versions"])
@@ -254,7 +259,7 @@ struct Plan: Identifiable {
         }
         let currentItems = Dictionary(result.map { ($0.id,$0.installed) },uniquingKeysWith:{ first,_ in first })
         for id in Array(inspected) where previousItems[id] != currentItems[id] { inspected.remove(id); detail[id]=nil; detailErrors[id]=nil }
-        inventory = result; inventoryLoaded = true; inventoryFailure = false; updateStatusKnown = false; saveCache()
+        inventory = result; inventoryLoaded = true; inventoryFailure = false; updateStatusKnown = false
         var args = ["outdated","--json=v2"]; if greedy { args.append("--greedy") }
         do { try BrewParser.applyOutdated((try await r.run(args,allowed:[0,1])).data,to:&result) }
         catch {
@@ -286,7 +291,7 @@ struct Plan: Identifiable {
             let current = try await inventoryRefresh(r); status = metadataFailed ? "Inventory refreshed; metadata update failed" : current ? "Homebrew ready" : "Inventory refreshed; update status unavailable"; record("Inventory refreshed",true)
             if current && !metadataFailed && updateMetadata && notifications && !Set(updates.map(\.id)).subtracting(previous).isEmpty {
                 let center = UNUserNotificationCenter.current()
-                if (try? await center.requestAuthorization(options:[.alert,.sound,.badge])) == true {
+                if (try? await center.requestAuthorization(options:[.alert,.sound,.badge])) == true, notifications {
                     let n = UNMutableNotificationContent(); n.title = "Brewlane"; n.body = "\(updates.count) package updates available"
                     try? await center.add(UNNotificationRequest(identifier:"package-updates",content:n,trigger:nil))
                 }
@@ -301,9 +306,11 @@ struct Plan: Identifiable {
             let query = search.trimmingCharacters(in:.whitespacesAndNewlines)
             guard query.isEmpty || !query.hasPrefix("-") else { throw BrewError.invalidName }
             var result: [PackageItem] = []
+            let r = runner
             for k in Kind.allCases {
+                guard !Task.isCancelled, latestSearch == search, page == .discover else { return }
                 let a = query.isEmpty ? [k == .formula ? "formulae" : "casks"] : ["search",k.flag,query]
-                let response = try await runner.run(a,allowed:[0,1])
+                let response = try await r.run(a,allowed:query.isEmpty ? [0] : [0,1])
                 for token in response.stdout.split(whereSeparator: \.isNewline).filter({ !$0.hasPrefix("==>") }).flatMap({ $0.split(whereSeparator: \.isWhitespace) }).map(String.init) where BrewParser.validName(token) {
                     let p = PackageItem(token:token,name:token,kind:k)
                     result.append(p)
@@ -466,7 +473,7 @@ struct Plan: Identifiable {
         for (i,args) in p.commands.enumerated() {
             if cancelQueue { completed=false; break }; index = i; status = queue[i]
             do {
-                _ = try await r.run(args,onOutput:{ text in Task { @MainActor in self.output = text } })
+                _ = try await r.run(args,captureFullOutput:false,onOutput:{ text in Task { @MainActor in self.output = text } })
                 record(queue[i],true,operation:true)
             } catch {
                 completed=false; self.error = error.localizedDescription; record(queue[i],false,operation:true)
