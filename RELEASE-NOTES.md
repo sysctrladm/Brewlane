@@ -1,3 +1,12 @@
+# Brewlane v0.1.10
+
+- Replace the full-width update banner with a compact Mailane-style notification inside the main window. It is 310 points wide with 10-point right and bottom margins above the status bar.
+- Match the approved title, version message, Release Notes link, Download button and dismiss icon, using the existing light/dark palette. The card overlays the content without resizing the package list.
+- Move the update count and Upgrade All / Upgrade Selected action into a fixed footer inside the Updates package list, below the scrolling rows. Existing button sizing, selection and pinned-package protections remain unchanged.
+- Update checking, release links, reminder timing and all unrelated functionality are unchanged.
+
+Native verification remains in GitHub Actions.
+
 # Brewlane v0.1.8
 
 - All app dropdowns now use the approved flat, arrowless menu with a monochrome selected-row highlight and an unchanged trigger background. The menu matches its trigger width, fits the visible screen, and dismisses on outside click, Escape, selection, window movement, or application deactivation. Keyboard arrows and Return are supported.

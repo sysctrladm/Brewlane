@@ -52,6 +52,29 @@ assert 'syncIcon(' not in launcher and 'syncIcon(' not in app
 assert 'model.applyDockIcon()' in launcher
 assert 'items:inspectorMenuItems(p)' in app and 'Button("Copy Brew Command")' in app
 assert f'?? "{version}"' in model
+# Guard the approved popup geometry and overlay placement.
+assert 'if let release = model.release { notice(release); Divider() }' not in app
+assert 'func notice(' not in app
+assert '.overlay(alignment:.bottomTrailing)' in app
+assert 'AppUpdateNotice(release:release) { model.release = nil }' in app
+assert '.padding(.trailing,AppUpdateNotice.edge)' in app
+assert '.padding(.bottom,AppUpdateNotice.edge)' in app
+assert app.index('AppUpdateNotice(release:release)') < app.index('                settingsFooter')
+notice = app.split('private struct AppUpdateNotice: View',1)[1]
+assert 'static let width: CGFloat = 310' in notice
+assert 'static let edge: CGFloat = 10' in notice
+assert '.frame(width:Self.width,alignment:.leading)' in notice
+assert 'Text("Update Available")' in notice and 'Text("Release Notes")' in notice
+assert 'Button("Download")' in notice and 'Button(action:dismiss)' in notice
+# Updates-only action footer must be inside the bordered list, below scrolling rows.
+package_view = app.split('var packageView: some View',1)[1].split('var emptyTitle:',1)[0]
+upgrade = 'Button(chosen.isEmpty ? "Upgrade All" : "Upgrade Selected")'
+assert package_view.count(upgrade) == 1
+footer = package_view.split('if model.page == .updates {',1)[1]
+assert package_view.index('ScrollViewReader') < package_view.index('if model.page == .updates {')
+assert footer.index('Divider()') < footer.index(upgrade) < footer.index('.modifier(LaneFrame())')
+assert 'model.propose("upgrade",(chosen.isEmpty ? model.updates : chosen).filter { !$0.pinned })' in footer
+assert '.disabled(model.busy || (chosen.isEmpty ? model.updates : chosen).filter{ !$0.pinned }.isEmpty)' in footer
 controls = (root / 'Sources/Brewlane/Controls.swift').read_text()
 assert 'class FlatMenuPanel: NSPanel' in controls
 assert '.popover(' not in controls and 'LaneFrame(selected:expanded)' not in controls

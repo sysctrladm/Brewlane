@@ -125,10 +125,18 @@ struct PackageMark: View {
                 VStack(spacing:0) {
                     header
                     Divider()
-                    if let release = model.release { notice(release); Divider() }
                     mainContent
                     if !model.operationSummary.isEmpty || !model.queue.isEmpty || model.failedPlan != nil { operationPanel }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                    // Overlay only the content pane, not the status bar. It does not
+                    // participate in the main layout or change the package list size.
+                    .overlay(alignment:.bottomTrailing) {
+                        if let release = model.release {
+                            AppUpdateNotice(release:release) { model.release = nil }
+                                .padding(.trailing,AppUpdateNotice.edge)
+                                .padding(.bottom,AppUpdateNotice.edge)
+                        }
+                    }
             }
             Divider()
             HStack(spacing:0) {
@@ -211,16 +219,6 @@ struct PackageMark: View {
     func sidebarRow(_ p: Page) -> some View {
         LaneNavRow(title:p.rawValue,symbol:p.symbol,selected:model.page == p,count:p == .updates ? model.updates.count : nil) { model.page = p }
     }
-    func notice(_ r: Release) -> some View {
-        HStack(alignment:.center,spacing:Metrics.gap) {
-            Image(systemName:"arrow.down.circle").font(.system(size:Metrics.icon))
-            VStack(alignment:.leading) { Text("Brewlane \(r.tag_name) is available").fontWeight(.medium); Text("You are currently using version \(Model.version).").font(.caption).foregroundStyle(.secondary) }
-            Spacer()
-            Button("What’s New") { NSWorkspace.shared.open(URL(string:"https://github.com/sysctrladm/brewlane/releases")!) }
-            Button("Download Update") { NSWorkspace.shared.open(URL(string:"https://github.com/sysctrladm/brewlane/releases/latest")!) }
-            LaneIcon(symbol:"xmark",help:"Dismiss") { model.release = nil }
-        }.padding(Metrics.margin).background(Color.laneSurface)
-    }
     var packageView: some View {
         HStack(spacing:0) {
             VStack(spacing:8) {
@@ -228,13 +226,6 @@ struct PackageMark: View {
                     LaneField(title:"Search packages",text:$search,symbol:"magnifyingglass",focused:$searchFocus)
                         .onSubmit { if model.page == .discover { Task { await model.discover(search) } } }
                     LaneSegments(selection:$filter,options:[("All","All"),("Formulae","Formula"),("Casks","Cask")]).frame(width:200)
-                }
-                if model.page == .updates {
-                    HStack {
-                        Text(model.updateStatusKnown ? "\(model.updates.count) updates available" : "Update status not verified").font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Button(chosen.isEmpty ? "Upgrade All" : "Upgrade Selected") { model.propose("upgrade",(chosen.isEmpty ? model.updates : chosen).filter { !$0.pinned }) }.disabled(model.busy || (chosen.isEmpty ? model.updates : chosen).filter{ !$0.pinned }.isEmpty)
-                    }
                 }
                 if model.page == .installed && model.hideDependencies && model.inventory.contains(where: \.dependency) {
                     HStack { Text("Dependencies hidden").foregroundStyle(.secondary); Spacer(); Button("Show All") { model.hideDependencies = false; model.saveSettings() } }
@@ -273,6 +264,17 @@ struct PackageMark: View {
                             .onKeyPress(.downArrow) { moveSelection(1); return .handled }
                             .onChange(of:anchor) { _,id in if let id { proxy.scrollTo(id) } }
                         }
+                    }
+                    if model.page == .updates {
+                        Divider()
+                        HStack(spacing:Metrics.gap) {
+                            Text(model.updateStatusKnown ? "\(model.updates.count) updates available" : "Update status not verified")
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Spacer(minLength:Metrics.gap)
+                            Button(chosen.isEmpty ? "Upgrade All" : "Upgrade Selected") {
+                                model.propose("upgrade",(chosen.isEmpty ? model.updates : chosen).filter { !$0.pinned })
+                            }.disabled(model.busy || (chosen.isEmpty ? model.updates : chosen).filter{ !$0.pinned }.isEmpty)
+                        }.padding(.horizontal,10).padding(.vertical,Metrics.gap)
                     }
                 }.modifier(LaneFrame()).clipShape(RoundedRectangle(cornerRadius:Metrics.radius))
             }.padding(Metrics.margin)
@@ -534,5 +536,77 @@ struct PackageMark: View {
                 }
             }
         }.padding(Metrics.margin).frame(width:500).background(Color.laneBackground).buttonStyle(LaneButtonStyle())
+    }
+}
+
+// The release card follows the Mailane reference independently of standard
+// outlined package controls. Its fixed width includes the padding and border.
+@MainActor private struct AppUpdateNotice: View {
+    static let width: CGFloat = 310
+    static let edge: CGFloat = 10
+    private let radius: CGFloat = 12
+    @Environment(\.colorScheme) private var scheme
+    let release: Release
+    let dismiss: () -> Void
+
+    private var displayVersion: String {
+        release.tag_name.hasPrefix("v") ? String(release.tag_name.dropFirst()) : release.tag_name
+    }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack(spacing:10) {
+                Image(systemName:"square.and.arrow.down")
+                    .font(.system(size:15,weight:.medium))
+                    .accessibilityHidden(true)
+                Text("Update Available").font(.system(size:14,weight:.bold))
+                Spacer(minLength:0)
+                Button(action:dismiss) {
+                    Image(systemName:"xmark")
+                        .font(.system(size:13,weight:.regular))
+                        .foregroundStyle(.secondary)
+                        .frame(width:30,height:30)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .help("Dismiss Update")
+                    .accessibilityLabel("Dismiss Update")
+            }
+            Text("Brewlane \(displayVersion) is now available.")
+                .font(.system(size:13))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal:false,vertical:true)
+            HStack {
+                Button {
+                    NSWorkspace.shared.open(URL(string:"https://github.com/sysctrladm/brewlane/releases")!)
+                } label: {
+                    Text("Release Notes").font(.system(size:12)).underline()
+                }.buttonStyle(.plain)
+                    .accessibilityAddTraits(.isLink)
+                Spacer(minLength:8)
+                Button("Download") {
+                    NSWorkspace.shared.open(URL(string:"https://github.com/sysctrladm/brewlane/releases/latest")!)
+                }.buttonStyle(UpdateDownloadStyle())
+            }.padding(.top,2)
+        }
+        .foregroundStyle(Color.primary)
+        .padding(14)
+        .frame(width:Self.width,alignment:.leading)
+        .fixedSize(horizontal:false,vertical:true)
+        .background(Color.laneBackground,in:RoundedRectangle(cornerRadius:radius))
+        .overlay(RoundedRectangle(cornerRadius:radius).strokeBorder(Color.laneBorder,lineWidth:1).allowsHitTesting(false))
+        .shadow(color:.black.opacity(scheme == .dark ? 0.40 : 0.12),radius:8,x:0,y:2)
+    }
+}
+
+private struct UpdateDownloadStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size:13,weight:.semibold))
+            .foregroundStyle(Color.laneBackground)
+            .padding(.horizontal,12)
+            .frame(height:36)
+            .background(Color.primary.opacity(configuration.isPressed ? 0.78 : 0.90),
+                        in:RoundedRectangle(cornerRadius:8))
+            .contentShape(RoundedRectangle(cornerRadius:8))
     }
 }

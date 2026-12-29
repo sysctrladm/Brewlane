@@ -1,4 +1,12 @@
-# Validation — Brewlane 0.1.8
+# Validation — Brewlane 0.1.10
+
+## v0.1.10
+
+- Baseline: exact delivered v0.1.8 patch, verified by SHA-256, with the supplied v0.1.8 build-fix patch applied.
+- Static validation, Git whitespace checks and application to a fresh baseline are performed locally. Update-check behavior and build workflow are unchanged.
+- Native acceptance (not run here): trigger an available update on startup and manually; verify the popup in both themes at default/minimum window sizes and while resizing, with 310-point card width and 10-point right/bottom inset above the footer. Verify no list reflow, no clipping, release links and dismiss behavior, including with Homebrew absent or an operation panel visible. Check keyboard and VoiceOver navigation.
+- Updates list footer acceptance (not run here): verify the count and existing 30-point Upgrade All / Upgrade Selected action stay inside the bottom border with zero, one and many packages, scrolling, filters and inspector toggling. Check disabled states for no eligible packages, pinned packages and active operations. Verify light/dark alignment and minimum window size, and that other package pages have no footer.
+- Swift compilation, XCTest, native UI appearance, macOS launch and universal DMG verification are unverified here and remain the responsibility of the existing GitHub workflow and macOS acceptance checks.
 
 ## v0.1.8
 
