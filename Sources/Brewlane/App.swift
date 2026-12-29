@@ -61,95 +61,143 @@ struct PackageMark: View {
     var chosen: [PackageItem] { items.filter { selected.contains($0.id) } }
     var inspectionKey: String { (showInspector ? chosen.first?.id ?? "" : "")+"|"+String(model.busy)+"|"+model.path+"|"+String(model.plan == nil) }
     var body: some View {
+        observedView
+            .alert("Brewlane",isPresented:errorPresented) {
+                Button("OK",role:.cancel) { model.error = nil }
+            } message:{ Text(model.error ?? "") }
+            .sheet(item:presentedPlan) { p in PlanReview(model:model,plan:p) }
+            .sheet(isPresented:$addingTap) { addTapSheet }
+    }
+
+    private var errorPresented: Binding<Bool> {
+        Binding(get:{model.error != nil && !model.settingsOpen},set:{if !$0 { model.error = nil }})
+    }
+
+    private var presentedPlan: Binding<Plan?> {
+        Binding(get:{model.settingsOpen ? nil : model.plan},set:{model.plan=$0})
+    }
+
+    private var observedView: some View {
+        navigationView
+            .task(id:search) { await fetchSearchResults() }
+            .onChange(of:model.operationSummary) { _,_ in showOutput=false }
+            .onChange(of:model.page) { _,_ in showOutput=false }
+            .task(id:inspectionKey) { await fetchInspection() }
+    }
+
+    private var navigationView: some View {
+        lifecycleView
+            .onChange(of:model.page) { _,p in pageChanged(p) }
+            .onChange(of:items.map(\.id)) { _,ids in selected.formIntersection(ids) }
+    }
+
+    private func pageChanged(_ page: Page) {
+        selected = []; anchor = nil; search = ""; filter = "All"
+        Task { if page == .discover { await model.discover("") } else { await model.loadManagement(page) } }
+    }
+
+    private func fetchSearchResults() async {
+        guard model.page == .discover else { return }
+        do { try await Task.sleep(nanoseconds:350_000_000) } catch { return }
+        guard !Task.isCancelled, model.page == .discover, model.catalogQuery != search.trimmingCharacters(in:.whitespacesAndNewlines) else { return }
+        await model.discover(search)
+    }
+
+    private func fetchInspection() async {
+        guard showInspector, let item = chosen.first, !model.busy, model.plan == nil else { return }
+        do { try await Task.sleep(nanoseconds:250_000_000) } catch { return }
+        guard !Task.isCancelled else { return }; await model.inspect(item)
+    }
+
+    private var lifecycleView: some View {
+        layout
+            .background(Color.laneBackground)
+            .font(.system(size:Metrics.font))
+            .tint(.primary)
+            .buttonStyle(LaneButtonStyle())
+            .onAppear {
+                AppController.current?.markRendered()
+                DispatchQueue.main.async { AppController.current?.syncIcon(dark:scheme == .dark) }
+            }
+            .onChange(of:scheme) { _,value in DispatchQueue.main.async { AppController.current?.syncIcon(dark:value == .dark) } }
+            .onReceive(NotificationCenter.default.publisher(for:.brewRefresh)) { _ in refresh() }
+            .onReceive(NotificationCenter.default.publisher(for:.brewSearch)) { _ in if !isPackages { model.page = .installed }; searchFocus = true }
+    }
+
+    private var layout: some View {
         HStack(spacing:0) {
-            VStack(alignment:.leading,spacing:4) {
-                Text("Packages").font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary).padding(.horizontal,8)
-                ForEach([Page.installed,.updates,.discover]) { sidebarRow($0) }
-                Text("Manage").font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary).padding(.horizontal,8).padding(.top,12)
-                ForEach([Page.services,.taps,.maintenance,.history]) { sidebarRow($0) }
-                Spacer()
-                Divider()
-                LaneNavRow(title:"Settings",symbol:"gearshape",selected:false) { AppController.current?.openSettings() }
-            }.padding(Metrics.margin).frame(width:180).background(Color.laneSidebar)
+            sidebar
             Divider()
             VStack(spacing:0) {
-                HStack(spacing:Metrics.gap) {
-                    Text(model.page.rawValue).font(.system(size:18,weight:.semibold))
-                    Spacer()
-                    if model.paths.count > 1 {
-                        LaneMenu(title:"Homebrew") { ForEach(model.paths,id:\.self) { path in Button(path) { model.setPath(path) } } }.help(model.path).disabled(model.busy)
-                    }
-                    LaneIcon(symbol:"arrow.clockwise",help:"Refresh",action:refresh).disabled(model.busy || model.path.isEmpty)
-                    if isPackages { LaneIcon(symbol:"sidebar.right",help:"Toggle Inspector") { showInspector.toggle() } }
-                }.padding(Metrics.margin)
+                header
                 Divider()
                 if let release = model.release { notice(release); Divider() }
-                if model.path.isEmpty {
-                    VStack(spacing:Metrics.gap) {
-                        LaneEmpty(title:"Homebrew not found",subtitle:"Install Homebrew or choose your existing brew executable in Settings.")
-                        HStack {
-                            Button("Homebrew") { NSWorkspace.shared.open(URL(string:"https://brew.sh")!) }
-                            Button("Open Settings") { AppController.current?.openSettings() }
-                        }
-                    }.padding(Metrics.margin)
-                } else if isPackages { packageView }
-                else { management.frame(maxWidth:.infinity,maxHeight:.infinity) }
+                mainContent
                 if !model.operationSummary.isEmpty || !model.queue.isEmpty || model.failedPlan != nil { operationPanel }
                 Divider()
-                HStack(spacing:Metrics.gap) {
-                    if model.busy { ProgressView().controlSize(.small) }
-                    else { Image(systemName:model.inventoryFailure ? "exclamationmark.circle" : "checkmark.circle").foregroundStyle(.secondary) }
-                    Text(model.status).lineLimit(1); Spacer()
-                    if let checked = model.checked { Text("Last checked "+checked.formatted(date:.abbreviated,time:.shortened)) }
-                }.font(.system(size:11)).foregroundStyle(.secondary).padding(.horizontal,Metrics.margin).frame(height:Metrics.row)
+                statusBar
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
         }
-        .background(Color.laneBackground)
-        .font(.system(size:Metrics.font)).tint(.primary).buttonStyle(LaneButtonStyle())
-        .onAppear {
-            AppController.current?.markRendered()
-            DispatchQueue.main.async { AppController.current?.syncIcon(dark:scheme == .dark) }
-        }
-        .onChange(of:scheme) { _,value in DispatchQueue.main.async { AppController.current?.syncIcon(dark:value == .dark) } }
-        .onReceive(NotificationCenter.default.publisher(for:.brewRefresh)) { _ in refresh() }
-        .onReceive(NotificationCenter.default.publisher(for:.brewSearch)) { _ in if !isPackages { model.page = .installed }; searchFocus = true }
-        .onChange(of:model.page) { _,p in
-            selected = []; anchor = nil; search = ""; filter = "All"
-            Task { if p == .discover { await model.discover("") } else { await model.loadManagement(p) } }
-        }
-        .onChange(of:items.map(\.id)) { _,ids in selected.formIntersection(ids) }
-        .task(id:search) {
-            guard model.page == .discover else { return }
-            do { try await Task.sleep(nanoseconds:350_000_000) } catch { return }
-            guard !Task.isCancelled, model.page == .discover, model.catalogQuery != search.trimmingCharacters(in:.whitespacesAndNewlines) else { return }
-            await model.discover(search)
-        }
-        .onChange(of:model.operationSummary) { _,_ in showOutput=false }
-        .onChange(of:model.page) { _,_ in showOutput=false }
-        .task(id:inspectionKey) {
-            guard showInspector, let item = chosen.first, !model.busy, model.plan == nil else { return }
-            do { try await Task.sleep(nanoseconds:250_000_000) } catch { return }
-            guard !Task.isCancelled else { return }; await model.inspect(item)
-        }
-        .alert("Brewlane",isPresented:Binding(get:{model.error != nil && !model.settingsOpen},set:{ if !$0 { model.error = nil } })) {
-            Button("OK",role:.cancel) { model.error = nil }
-        } message:{ Text(model.error ?? "") }
-        .sheet(item:Binding(get:{model.settingsOpen ? nil : model.plan},set:{model.plan=$0})) { p in
-            PlanReview(model:model,plan:p)
-        }
-        .sheet(isPresented:$addingTap) {
-            VStack(alignment:.leading,spacing:Metrics.margin) {
-                Text("Add Tap").font(.headline)
-                LaneField(title:"owner/repository",text:$tapName,focused:$tapFocus)
-                HStack { Spacer(); Button("Cancel") { addingTap = false }; Button("Review") {
-                    if BrewParser.validTap(tapName) {
-                        addingTap = false
-                        let p = Plan(title:"Add Tap",message:"Only add repositories you trust. Their packages can execute code.",commands:[["tap",tapName]])
-                        DispatchQueue.main.async { model.plan = p }
-                    }
-                }.disabled(!BrewParser.validTap(tapName)) }
-            }.padding(Metrics.margin).frame(width:360).buttonStyle(LaneButtonStyle())
-        }
+    }
+
+    private var sidebar: some View {
+        VStack(alignment:.leading,spacing:4) {
+            Text("Packages").font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary).padding(.horizontal,8)
+            ForEach([Page.installed,.updates,.discover]) { sidebarRow($0) }
+            Text("Manage").font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary).padding(.horizontal,8).padding(.top,12)
+            ForEach([Page.services,.taps,.maintenance,.history]) { sidebarRow($0) }
+            Spacer()
+            Divider()
+            LaneNavRow(title:"Settings",symbol:"gearshape",selected:false) { AppController.current?.openSettings() }
+        }.padding(Metrics.margin).frame(width:180).background(Color.laneSidebar)
+    }
+
+    private var header: some View {
+        HStack(spacing:Metrics.gap) {
+            Text(model.page.rawValue).font(.system(size:18,weight:.semibold))
+            Spacer()
+            if model.paths.count > 1 {
+                LaneMenu(title:"Homebrew") { ForEach(model.paths,id:\.self) { path in Button(path) { model.setPath(path) } } }.help(model.path).disabled(model.busy)
+            }
+            LaneIcon(symbol:"arrow.clockwise",help:"Refresh",action:refresh).disabled(model.busy || model.path.isEmpty)
+            if isPackages { LaneIcon(symbol:"sidebar.right",help:"Toggle Inspector") { showInspector.toggle() } }
+        }.padding(Metrics.margin)
+    }
+
+    @ViewBuilder private var mainContent: some View {
+        if model.path.isEmpty {
+            VStack(spacing:Metrics.gap) {
+                LaneEmpty(title:"Homebrew not found",subtitle:"Install Homebrew or choose your existing brew executable in Settings.")
+                HStack {
+                    Button("Homebrew") { NSWorkspace.shared.open(URL(string:"https://brew.sh")!) }
+                    Button("Open Settings") { AppController.current?.openSettings() }
+                }
+            }.padding(Metrics.margin)
+        } else if isPackages { packageView }
+        else { management.frame(maxWidth:.infinity,maxHeight:.infinity) }
+    }
+
+    private var statusBar: some View {
+        HStack(spacing:Metrics.gap) {
+            if model.busy { ProgressView().controlSize(.small) }
+            else { Image(systemName:model.inventoryFailure ? "exclamationmark.circle" : "checkmark.circle").foregroundStyle(.secondary) }
+            Text(model.status).lineLimit(1); Spacer()
+            if let checked = model.checked { Text("Last checked "+checked.formatted(date:.abbreviated,time:.shortened)) }
+        }.font(.system(size:11)).foregroundStyle(.secondary).padding(.horizontal,Metrics.margin).frame(height:Metrics.row)
+    }
+
+    private var addTapSheet: some View {
+        VStack(alignment:.leading,spacing:Metrics.margin) {
+            Text("Add Tap").font(.headline)
+            LaneField(title:"owner/repository",text:$tapName,focused:$tapFocus)
+            HStack { Spacer(); Button("Cancel") { addingTap = false }; Button("Review") {
+                if BrewParser.validTap(tapName) {
+                    addingTap = false
+                    let p = Plan(title:"Add Tap",message:"Only add repositories you trust. Their packages can execute code.",commands:[["tap",tapName]])
+                    DispatchQueue.main.async { model.plan = p }
+                }
+            }.disabled(!BrewParser.validTap(tapName)) }
+        }.padding(Metrics.margin).frame(width:360).buttonStyle(LaneButtonStyle())
     }
     func refresh() {
         Task {
