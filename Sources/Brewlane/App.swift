@@ -22,7 +22,10 @@ struct PackageMark: View {
             Text("Version "+Model.version).foregroundStyle(.secondary)
             Text("Your packages. One workspace.")
             Divider().padding(.vertical,5)
-            Text("Developed by Mohammad Naeim")
+            HStack { Text("Developer").foregroundStyle(.secondary); Spacer(); Text("Mohammad Naeim") }
+            HStack { Text("Website").foregroundStyle(.secondary); Spacer(); Button("rootprompt.ir") { NSWorkspace.shared.open(URL(string:"https://rootprompt.ir")!) }.buttonStyle(.plain) }
+            Divider()
+            Text("No telemetry. All application data is stored locally.").font(.caption).foregroundStyle(.secondary)
             Text("© 2026 RootPrompt").foregroundStyle(.secondary)
             HStack(spacing:Metrics.gap) {
                 Button("Website") { NSWorkspace.shared.open(URL(string:"https://rootprompt.ir")!) }
@@ -56,6 +59,7 @@ struct PackageMark: View {
         }
     }
     var chosen: [PackageItem] { items.filter { selected.contains($0.id) } }
+    var inspectionKey: String { (showInspector ? chosen.first?.id ?? "" : "")+"|"+String(model.busy)+"|"+model.path+"|"+String(model.plan == nil) }
     var body: some View {
         HStack(spacing:0) {
             VStack(alignment:.leading,spacing:4) {
@@ -66,7 +70,7 @@ struct PackageMark: View {
                 Spacer()
                 Divider()
                 LaneNavRow(title:"Settings",symbol:"gearshape",selected:false) { AppController.current?.openSettings() }
-            }.padding(Metrics.margin).frame(width:180).background(Color.laneSurface)
+            }.padding(Metrics.margin).frame(width:180).background(Color.laneSidebar)
             Divider()
             VStack(spacing:0) {
                 HStack(spacing:Metrics.gap) {
@@ -90,7 +94,7 @@ struct PackageMark: View {
                     }.padding(Metrics.margin)
                 } else if isPackages { packageView }
                 else { management.frame(maxWidth:.infinity,maxHeight:.infinity) }
-                if model.busy || !model.output.isEmpty || model.failedPlan != nil { operationPanel }
+                if !model.operationSummary.isEmpty || !model.queue.isEmpty || model.failedPlan != nil { operationPanel }
                 Divider()
                 HStack(spacing:Metrics.gap) {
                     if model.busy { ProgressView().controlSize(.small) }
@@ -100,6 +104,7 @@ struct PackageMark: View {
                 }.font(.system(size:11)).foregroundStyle(.secondary).padding(.horizontal,Metrics.margin).frame(height:Metrics.row)
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
         }
+        .background(Color.laneBackground)
         .font(.system(size:Metrics.font)).tint(.primary).buttonStyle(LaneButtonStyle())
         .onAppear {
             AppController.current?.markRendered()
@@ -119,18 +124,18 @@ struct PackageMark: View {
             guard !Task.isCancelled, model.page == .discover, model.catalogQuery != search.trimmingCharacters(in:.whitespacesAndNewlines) else { return }
             await model.discover(search)
         }
-        .alert("Brewlane",isPresented:Binding(get:{model.error != nil},set:{ if !$0 { model.error = nil } })) {
+        .onChange(of:model.operationSummary) { _,_ in showOutput=false }
+        .onChange(of:model.page) { _,_ in showOutput=false }
+        .task(id:inspectionKey) {
+            guard showInspector, let item = chosen.first, !model.busy, model.plan == nil else { return }
+            do { try await Task.sleep(nanoseconds:250_000_000) } catch { return }
+            guard !Task.isCancelled else { return }; await model.inspect(item)
+        }
+        .alert("Brewlane",isPresented:Binding(get:{model.error != nil && !model.settingsOpen},set:{ if !$0 { model.error = nil } })) {
             Button("OK",role:.cancel) { model.error = nil }
         } message:{ Text(model.error ?? "") }
-        .sheet(item:$model.plan) { p in
-            VStack(alignment:.leading,spacing:Metrics.margin) {
-                Text(p.title).font(.title2.bold())
-                ScrollView { Text(p.message.isEmpty ? "No items reported by Homebrew." : p.message).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading) }.frame(minHeight:70,maxHeight:260)
-                DisclosureGroup("Commands") { Text(p.commands.map { "brew "+$0.joined(separator:" ") }.joined(separator:"\n")).font(.system(.caption,design:.monospaced)).textSelection(.enabled) }
-                HStack { Spacer(); Button("Cancel",role:.cancel) { model.plan=nil }.keyboardShortcut(.cancelAction)
-                    Button(p.destructive ? "Confirm" : "Continue",role:p.destructive ? .destructive : nil) { model.plan=nil; Task { await model.execute(p) } }.disabled(model.busy)
-                }
-            }.padding(Metrics.margin).frame(width:500).buttonStyle(LaneButtonStyle())
+        .sheet(item:Binding(get:{model.settingsOpen ? nil : model.plan},set:{model.plan=$0})) { p in
+            PlanReview(model:model,plan:p)
         }
         .sheet(isPresented:$addingTap) {
             VStack(alignment:.leading,spacing:Metrics.margin) {
@@ -279,21 +284,26 @@ struct PackageMark: View {
                 Text(p.summary.isEmpty ? p.kind.label : p.summary).font(.callout).foregroundStyle(.secondary)
                 Divider()
                 field("Installed version",p.installed.isEmpty ? "Not installed" : p.installed)
-                field("Available version",p.available.isEmpty ? "Not loaded" : p.available)
-                field("Source",p.tap.isEmpty ? "Not loaded" : p.tap)
-                Button("Load Details") { Task { await model.inspect(p) } }.disabled(model.busy)
-                if let d = model.detail[p.id] { field("Location / Size",d) }
+                field("Available version",p.available.isEmpty ? (model.inspected.contains(p.id) ? "Unavailable" : "Loading…") : p.available)
+                field("Source",p.tap.isEmpty ? (model.inspected.contains(p.id) ? "Unavailable" : "Loading…") : p.tap)
+                if let failure = model.detailErrors[p.id] {
+                    Text(failure).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                    Button("Retry Details") { Task { await model.inspect(p,force:true) } }.buttonStyle(LaneButtonStyle(fullWidth:true)).disabled(model.busy)
+                } else if !model.inspected.contains(p.id) {
+                    HStack { ProgressView().controlSize(.small); Text("Loading details…").foregroundStyle(.secondary) }.font(.caption)
+                }
+                if let d = model.detail[p.id] { let parts = d.components(separatedBy:"\n"); field("Location",parts[0]); if parts.count > 1 { field("Size",parts[1]) } }
                 if !p.dependencies.isEmpty { field("Dependencies",p.dependencies.joined(separator:", ")) }
                 let dependents = model.inventory.filter { $0.dependencies.contains(p.token) || $0.dependencies.contains(p.name) }
                 if !dependents.isEmpty { field("Required by",dependents.map(\.name).joined(separator:", ")) }
                 if !p.caveats.isEmpty { field("Caveats",p.caveats) }
                 if p.deprecated { Label("Deprecated or disabled",systemImage:"exclamationmark.triangle").foregroundStyle(.secondary) }
-                if let url = URL(string:p.homepage), ["http","https"].contains(url.scheme ?? "") { Button("Homepage") { NSWorkspace.shared.open(url) } }
+                if let url = URL(string:p.homepage), ["http","https"].contains(url.scheme ?? "") { Button("Homepage") { NSWorkspace.shared.open(url) }.buttonStyle(LaneButtonStyle(fullWidth:true)) }
                 Divider()
-                Button(p.installed.isEmpty ? "Install" : p.outdated && !p.pinned ? "Upgrade" : "Reinstall") { model.propose(p.installed.isEmpty ? "install" : p.outdated && !p.pinned ? "upgrade" : "reinstall",[p]) }.frame(maxWidth:.infinity).disabled(model.busy)
-                LaneMenu(title:"More Actions") { packageActions(p) }.disabled(model.busy)
+                Button(p.installed.isEmpty ? "Install" : p.outdated && !p.pinned ? "Upgrade" : "Reinstall") { model.propose(p.installed.isEmpty ? "install" : p.outdated && !p.pinned ? "upgrade" : "reinstall",[p]) }.buttonStyle(LaneButtonStyle(fullWidth:true)).disabled(model.busy)
+                LaneMenu(title:"More Actions",fullWidth:true) { packageActions(p) }.disabled(model.busy)
                 if p.kind == .formula && !p.installed.isEmpty {
-                    Button("Security Findings") { Task { await model.report(["vulns","--json",p.token],title:"Security findings") }; showOutput = true }.disabled(model.busy)
+                    Button("Security Findings") { Task { await model.report(["vulns","--json",p.token],title:"Security findings") } }.buttonStyle(LaneButtonStyle(fullWidth:true)).disabled(model.busy)
                 }
                 Text("Notes").font(.caption).foregroundStyle(.secondary)
                 TextEditor(text:Binding(get:{model.note(p)},set:{model.note(p,$0)})).font(.system(size:Metrics.font)).scrollContentBackground(.hidden).padding(6).frame(minHeight:62).modifier(LaneFrame())
@@ -312,7 +322,7 @@ struct PackageMark: View {
                             Image(systemName:s.status == "started" ? "checkmark.circle" : "circle").foregroundStyle(.secondary)
                             Text(s.name); Spacer(); Text(s.status.capitalized).foregroundStyle(.secondary)
                             ForEach(["start","stop","restart"],id:\.self) { action in
-                                Button(action.capitalized) { model.plan = Plan(title:action.capitalized+" "+s.name,message:"Manage the current user's Homebrew service.",commands:[["services",action,s.name]]) }.disabled(model.busy || (action == "start" && s.status == "started"))
+                                Button(action.capitalized) { model.plan = Plan(title:action.capitalized+" "+s.name,message:"Manage the current user's Homebrew service.",commands:[["services",action,s.name]]) }.buttonStyle(LaneButtonStyle(fullWidth:true)).frame(width:76).disabled(model.busy || (action == "start" && s.status == "started"))
                             }
                         }.frame(minHeight:Metrics.row).padding(.vertical,2); Divider()
                     }
@@ -334,15 +344,19 @@ struct PackageMark: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:Metrics.margin) {
                     LaneSection(title:"Storage") {
-                        Text(model.storage.isEmpty ? "Refresh to calculate download cache" : model.storage).textSelection(.enabled)
-                        Button("Review All Cache and Old Versions") { Task { await model.previewCleanup("cache") } }
-                        Button("Review Standard Cleanup") { Task { await model.previewCleanup("cleanup") } }
-                        Button("Review Unused Dependencies") { Task { await model.previewCleanup("autoremove") } }
+                        let parts = model.storage.components(separatedBy:"\n")
+                        maintenanceRow("Download cache",detail:model.storage.isEmpty ? "Refresh to calculate download cache" : parts.first ?? "",button:"Review All Cache and Old Versions") { Task { await model.previewCleanup("cache") } }
+                        if parts.count > 1 { Text(parts[1]).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                        Divider()
+                        maintenanceRow("Old versions and cache",button:"Review Standard Cleanup") { Task { await model.previewCleanup("cleanup") } }
+                        Divider()
+                        maintenanceRow("Unused dependencies",button:"Review Unused Dependencies") { Task { await model.previewCleanup("autoremove") } }
                     }
                     LaneSection(title:"Diagnostics") {
-                        Text("Security scanning covers supported Homebrew formulae only; no findings is not proof of safety.").foregroundStyle(.secondary)
-                        Button("Run Homebrew Doctor") { showOutput=true; Task { await model.report(["doctor"],title:"Homebrew Doctor") } }
-                        Button("Check Security Findings") { showOutput=true; Task { await model.report(["vulns","--json"],title:"Security findings") } }
+                        maintenanceRow("Homebrew Doctor",button:"Run Homebrew Doctor") { Task { await model.report(["doctor"],title:"Homebrew Doctor") } }
+                        Divider()
+                        maintenanceRow("Security Findings",button:"Check Security Findings") { Task { await model.report(["vulns","--json"],title:"Security findings") } }
+                        Text("Security scanning covers supported Homebrew formulae only; no findings is not proof of safety.").font(.caption).foregroundStyle(.secondary)
                     }
                 }.padding(Metrics.margin)
             }.disabled(model.busy)
@@ -358,22 +372,71 @@ struct PackageMark: View {
         default: EmptyView()
         }
     }
+    func maintenanceRow(_ title:String,detail:String = "",button:String,action:@escaping () -> Void) -> some View {
+        HStack(spacing:Metrics.gap) {
+            VStack(alignment:.leading,spacing:3) { Text(title); if !detail.isEmpty { Text(detail).foregroundStyle(.secondary).font(.caption) } }
+            Spacer(minLength:8)
+            Button(button,action:action).buttonStyle(LaneButtonStyle(fullWidth:true)).frame(width:226)
+        }.frame(minHeight:Metrics.row)
+    }
     var operationPanel: some View {
-        VStack(alignment:.leading,spacing:8) {
+        VStack(alignment:.leading,spacing:Metrics.gap) {
             Divider()
-            HStack {
-                if !model.queue.isEmpty { Text("\(model.index+1) of \(model.queue.count)"); ProgressView(value:Double(model.index),total:Double(model.queue.count)).frame(maxWidth:100) }
-                Button(showOutput ? "Hide Output" : "Show Command Output") { showOutput.toggle() }
-                Spacer()
-                if !model.queue.isEmpty { Button(model.cancelQueue ? "Stopping after current" : "Cancel Queue") { model.cancelQueue=true }.disabled(model.cancelQueue) }
+            HStack(spacing:Metrics.gap) {
+                if model.operationSuccess == nil { ProgressView().controlSize(.small) }
+                else { Image(systemName:model.operationSuccess == true ? "checkmark.circle" : "exclamationmark.circle").foregroundStyle(.secondary) }
+                Text(model.operationSummary).lineLimit(1)
+                if !model.queue.isEmpty { Text("\(model.index+1) of \(model.queue.count)").font(.caption) }
+                Spacer(minLength:0)
+                LaneIcon(symbol:showOutput ? "chevron.down" : "chevron.up",help:showOutput ? "Hide Output" : "Show Command Output") { showOutput.toggle() }
+                    .disabled(model.output.isEmpty)
+                if !model.queue.isEmpty { Button(model.cancelQueue ? "Stopping…" : "Cancel Queue") { model.cancelQueue=true }.disabled(model.cancelQueue) }
                 if !model.busy {
                     if let retry = model.failedPlan { Button("Retry") { model.plan=retry } }
-                    Button("Dismiss") { model.output=""; model.failedPlan=nil }
+                    LaneIcon(symbol:"xmark",help:"Dismiss") { showOutput=false; model.output=""; model.failedPlan=nil; model.operationSummary=""; model.operationSuccess=nil }
                 }
             }
-            if showOutput { ScrollView { Text(model.output.isEmpty ? "Waiting for Homebrew…" : model.output).font(.system(.caption,design:.monospaced)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading) }.frame(height:120)
-                Button("Copy Output") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(model.output,forType:.string) }
+            if showOutput && !model.output.isEmpty {
+                ScrollView { Text(model.output).font(.system(.caption,design:.monospaced)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading) }
+                    .frame(height:100).padding(8).modifier(LaneFrame())
+                HStack { Spacer(); Button("Copy Output") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(model.output,forType:.string) } }
             }
-        }.padding(.horizontal,Metrics.margin).padding(.bottom,Metrics.gap)
+        }.padding(.horizontal,Metrics.margin).padding(.bottom,Metrics.gap).background(Color.laneBackground)
+    }
+}
+
+@MainActor private struct PlanReview: View {
+    @ObservedObject var model: Model
+    let plan: Plan
+    @State private var zap = true
+    @State private var dependencies = true
+    @State private var cache = true
+    var body: some View {
+        VStack(alignment:.leading,spacing:Metrics.margin) {
+            Text(plan.title).font(.title2.bold())
+            if !plan.uninstallItems.isEmpty {
+                Text(plan.message).textSelection(.enabled)
+                if plan.uninstallItems.contains(where:{$0.kind == .cask}) {
+                    LaneToggle(title:"Remove application leftovers",value:$zap)
+                    if zap { Text("Homebrew zap can remove preferences and shared files. Review the declarations before confirming.").font(.caption).foregroundStyle(.secondary) }
+                }
+                LaneToggle(title:"Remove unused dependencies",value:$dependencies)
+                LaneToggle(title:"Remove package cache",value:$cache)
+                Text("No files are removed until you review and confirm Homebrew’s preview.").foregroundStyle(.secondary)
+                HStack {
+                    Spacer(); Button("Cancel") { model.plan=nil }.keyboardShortcut(.cancelAction)
+                    Button("Review") { model.plan=nil; Task { await model.prepareUninstall(plan.uninstallItems,zap:zap,dependencies:dependencies,cache:cache) } }
+                }
+            } else {
+                ScrollView { Text(plan.message.isEmpty ? "No items reported by Homebrew." : plan.message).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading) }.frame(minHeight:70,maxHeight:260)
+                DisclosureGroup("Commands") { Text(plan.commands.map { "brew "+$0.joined(separator:" ") }.joined(separator:"\n")).font(.system(.caption,design:.monospaced)).textSelection(.enabled) }
+                HStack {
+                    Spacer(); Button("Cancel",role:.cancel) { model.plan=nil }.keyboardShortcut(.cancelAction)
+                    Button(plan.title == "Review uninstall" ? "Uninstall" : plan.destructive ? "Confirm" : "Continue",role:plan.destructive ? .destructive : nil) {
+                        model.plan=nil; Task { await model.execute(plan) }
+                    }.disabled(model.busy)
+                }
+            }
+        }.padding(Metrics.margin).frame(width:500).background(Color.laneBackground).buttonStyle(LaneButtonStyle())
     }
 }

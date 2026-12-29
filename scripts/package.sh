@@ -37,9 +37,10 @@ py="$work/venv/bin/python"
 # Preserve the app bundle and existing ad-hoc signature.
 ditto dist/Brewlane.app "$work/stage/Brewlane.app"
 ln -s /Applications "$work/stage/Applications"
-# Finder uses a multi-resolution TIFF, with only the arrow drawn into the background.
-"$py" scripts/layout.py check-assets Resources/DMG
-tiffutil -cathidpicheck Resources/DMG/background.png Resources/DMG/background@2x.png -out "$work/stage/.background.tiff"
+# Render the full branded installer background at both resolutions on macOS.
+swift scripts/background.swift "$work/backgrounds"
+"$py" scripts/layout.py check-assets "$work/backgrounds"
+tiffutil -cathidpicheck "$work/backgrounds/background.png" "$work/backgrounds/background@2x.png" -out "$work/stage/.background.tiff"
 hdiutil create -volname Brewlane -fs HFS+ -srcfolder "$work/stage" -format UDRW -ov "$work/writable.dmg"
 hdiutil attach "$work/writable.dmg" -nobrowse -noautoopen -owners off -mountpoint "$mount_dir"
 mounted=1

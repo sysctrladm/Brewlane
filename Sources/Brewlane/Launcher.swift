@@ -20,7 +20,8 @@ import Darwin
     private let model = Model()
     private var mainWindow: NSWindow?
     private var settingsWindow: NSWindow?
-    private var aboutWindow: NSWindow?
+    private var shortcutMonitor: Any?
+    private var shortcutItems: [ShortcutAction:NSMenuItem] = [:]
     private var statusItem: NSStatusItem?
     private var observers = Set<AnyCancellable>()
     private var iconDark: Bool?
@@ -39,18 +40,24 @@ import Darwin
         model.$appearance.removeDuplicates().sink { [weak self] _ in
             DispatchQueue.main.async { self?.model.applyAppearance(); self?.syncIcon() }
         }.store(in:&observers)
+        model.$shortcuts.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.syncShortcuts() }
+        }.store(in:&observers)
         model.$inventory.sink { [weak self] _ in
             DispatchQueue.main.async { self?.syncStatusItem() }
         }.store(in:&observers)
         launched = true
         if smoke {
             // Exercise real main/settings/about hosting views and native menu construction.
-            openSettings(); openAbout(); openMain()
+            openSettings(); openAbout()
+            closeSettings(); openSettings(); openAbout()
             Task {
                 await model.start(verification:true)
                 try? await Task.sleep(nanoseconds:5_000_000_000)
                 guard rendered, mainWindow?.isVisible == true,
-                      settingsWindow?.isVisible == true, aboutWindow?.isVisible == true,
+                      settingsWindow?.isVisible == true, model.settingsSection == "About",
+                      settingsWindow?.styleMask.contains(.titled) == false,
+                      shortcutItems.count == ShortcutAction.allCases.count,
                       NSApp.mainMenu?.items.isEmpty == false,
                       model.path.isEmpty || (model.inventoryLoaded && !model.inventoryFailure) else { exit(1) }
                 print("BREWLANE_LAUNCH_OK")
@@ -60,7 +67,7 @@ import Darwin
         } else { Task { await model.start() } }
     }
     func applicationDidBecomeActive(_ notification: Notification) {
-        guard launched, !smoke else { return }
+        guard launched, !smoke, !model.settingsOpen else { return }
         syncIcon()
         Task { await model.activated() }
     }
@@ -78,6 +85,7 @@ import Darwin
         let style: NSWindow.StyleMask = resizable ? [.titled,.closable,.miniaturizable,.resizable] : [.titled,.closable]
         let w = NSWindow(contentRect:NSRect(origin:.zero,size:size),styleMask:style,backing:.buffered,defer:false)
         w.title = title; w.isReleasedWhenClosed = false
+        w.backgroundColor = NSColor(name:nil) { a in NSColor(white:a.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua ? 24.0/255 : 1,alpha:1) }
         w.contentView = NSHostingView(rootView:view)
         w.setContentSize(size)
         w.center()
@@ -94,23 +102,67 @@ import Darwin
             w.setFrameAutosaveName("BrewlaneMain")
             mainWindow = w
         }
+        if settingsWindow?.isVisible == true { show(settingsWindow) } else { show(mainWindow) }
+    }
+    @objc func openSettings() { presentSettings(section:"General") }
+    @objc func openAbout() { presentSettings(section:"About") }
+    private func presentSettings(section: String) {
+        guard model.plan == nil else { return }
+        cancelShortcutCapture()
+        model.settingsSection = section
+        if let window = settingsWindow, window.isVisible { show(window); return }
+        openMain()
+        guard let parent = mainWindow else { return }
+        let size = NSSize(width:650,height:510)
+        let panel = SettingsPanel(contentRect:NSRect(origin:.zero,size:size),styleMask:[.borderless],backing:.buffered,defer:false)
+        panel.isReleasedWhenClosed = false
+        panel.isOpaque = false
+        panel.hasShadow = true
+        panel.backgroundColor = .clear
+        panel.contentView = NSHostingView(rootView:SettingsView(model:model).frame(width:size.width,height:size.height).clipShape(RoundedRectangle(cornerRadius:10)))
+        panel.setFrameOrigin(NSPoint(x:parent.frame.midX-size.width/2,y:parent.frame.midY-size.height/2))
+        settingsWindow = panel
+        model.settingsOpen = true
+        parent.addChildWindow(panel,ordered:.above)
+        parent.ignoresMouseEvents = true
+        show(panel)
+    }
+    @objc func closeSettings() {
+        if let panel = settingsWindow, panel.attachedSheet != nil { return }
+        cancelShortcutCapture()
+        if let panel = settingsWindow {
+            mainWindow?.removeChildWindow(panel); panel.orderOut(nil); settingsWindow = nil
+        }
+        model.saveSettings()
+        model.settingsOpen = false
+        mainWindow?.ignoresMouseEvents = false
         show(mainWindow)
     }
-    @objc func openSettings() {
-        if settingsWindow == nil || settingsWindow?.isVisible == false {
-            settingsWindow = window("Brewlane Settings",size:NSSize(width:630,height:450),resizable:false,view:SettingsView(model:model).frame(width:630,height:450))
-        }
-        show(settingsWindow)
+    @objc private func closeWindow() {
+        if settingsWindow?.isVisible == true { closeSettings() }
+        else { mainWindow?.performClose(nil) }
     }
-    @objc func openAbout() {
-        if aboutWindow == nil {
-            aboutWindow = window("About Brewlane",size:NSSize(width:340,height:320),resizable:false,view:AboutView().frame(width:340,height:320))
+    func captureShortcut(_ completion: @escaping (LaneShortcut?) -> Void) {
+        cancelShortcutCapture()
+        shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
+            guard let self else { return event }
+            if event.keyCode == 53 { self.cancelShortcutCapture(); completion(nil); return nil }
+            guard let value = LaneShortcut.capture(event) else { NSSound.beep(); return nil }
+            self.cancelShortcutCapture(); completion(value); return nil
         }
-        show(aboutWindow)
+    }
+    func cancelShortcutCapture() {
+        if let monitor = shortcutMonitor { NSEvent.removeMonitor(monitor); shortcutMonitor = nil }
+    }
+    private func syncShortcuts() {
+        for (action,item) in shortcutItems {
+            let value = model.shortcut(action)
+            item.keyEquivalent = value.key; item.keyEquivalentModifierMask = value.flags
+        }
     }
     @objc private func refresh() { NotificationCenter.default.post(name:.brewRefresh,object:nil) }
     @objc private func search() { openMain(); NotificationCenter.default.post(name:.brewSearch,object:nil) }
-    @objc private func appUpdates() { openMain(); Task { await model.checkApp(manual:true) } }
+    @objc private func appUpdates() { presentSettings(section:"General"); Task { await model.checkApp(manual:true) } }
     @objc private func packageUpdates() { model.page = .updates; openMain(); Task { await model.refresh(updateMetadata:true) } }
     @objc private func reviewUpdates() { model.page = .updates; openMain() }
     @objc private func page(_ sender: NSMenuItem) { if let p = Page(rawValue:sender.title) { model.page = p; openMain() } }
@@ -122,6 +174,7 @@ import Darwin
     }
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let action = menuItem.action else { return true }
+        if settingsWindow?.isVisible == true && [#selector(refresh),#selector(search),#selector(packageUpdates),#selector(reviewUpdates),#selector(importFile),#selector(exportFile),#selector(page(_:))].contains(action) { return false }
         return ![ #selector(refresh), #selector(packageUpdates), #selector(importFile), #selector(exportFile) ].contains(action) || (!model.busy && model.plan == nil && !model.path.isEmpty)
     }
     private func installMenus() {
@@ -133,13 +186,17 @@ import Darwin
         func standard(_ title:String, _ action:Selector, _ key:String = "") -> NSMenuItem {
             NSMenuItem(title:title,action:action,keyEquivalent:key)
         }
-        _ = add("Brewlane",[item("About Brewlane",#selector(openAbout)),item("Check for Updates…",#selector(appUpdates)),.separator(),item("Settings…",#selector(openSettings),","),.separator(),standard("Hide Brewlane",#selector(NSApplication.hide(_:)),"h"),standard("Quit Brewlane",#selector(NSApplication.terminate(_:)),"q")])
-        _ = add("File",[item("Import Brewfile…",#selector(importFile)),item("Export Brewfile…",#selector(exportFile)),.separator(),standard("Close Window",#selector(NSWindow.performClose(_:)),"w")])
-        _ = add("Edit",[standard("Undo",NSSelectorFromString("undo:"),"z"),standard("Redo",NSSelectorFromString("redo:"),"Z"),.separator(),standard("Cut",#selector(NSText.cut(_:)),"x"),standard("Copy",#selector(NSText.copy(_:)),"c"),standard("Paste",#selector(NSText.paste(_:)),"v"),standard("Select All",#selector(NSText.selectAll(_:)),"a"),item("Search Packages",#selector(search),"f")])
-        _ = add("Packages",[item("Refresh",#selector(refresh),"r"),item("Check Package Updates",#selector(packageUpdates)),.separator()] + Page.allCases.map { item($0.rawValue,#selector(page(_:))) })
+        func shortcutItem(_ shortcut: ShortcutAction,_ i:NSMenuItem) -> NSMenuItem {
+            shortcutItems[shortcut] = i; return i
+        }
+        _ = add("Brewlane",[item("About Brewlane",#selector(openAbout)),item("Check for Updates…",#selector(appUpdates)),.separator(),shortcutItem(.settings,item("Settings…",#selector(openSettings),",")),.separator(),standard("Hide Brewlane",#selector(NSApplication.hide(_:)),"h"),shortcutItem(.quit,standard("Quit Brewlane",#selector(NSApplication.terminate(_:)),"q"))])
+        _ = add("File",[item("Import Brewfile…",#selector(importFile)),item("Export Brewfile…",#selector(exportFile)),.separator(),shortcutItem(.close,item("Close Window",#selector(closeWindow),"w"))])
+        _ = add("Edit",[standard("Undo",NSSelectorFromString("undo:"),"z"),standard("Redo",NSSelectorFromString("redo:"),"Z"),.separator(),standard("Cut",#selector(NSText.cut(_:)),"x"),standard("Copy",#selector(NSText.copy(_:)),"c"),standard("Paste",#selector(NSText.paste(_:)),"v"),standard("Select All",#selector(NSText.selectAll(_:)),"a"),shortcutItem(.search,item("Search Packages",#selector(search),"f"))])
+        _ = add("Packages",[shortcutItem(.refresh,item("Refresh",#selector(refresh),"r")),item("Check Package Updates",#selector(packageUpdates)),.separator()] + Page.allCases.map { item($0.rawValue,#selector(page(_:))) })
         NSApp.windowsMenu = add("Window",[item("Open Brewlane",#selector(openMain)),standard("Minimize",#selector(NSWindow.performMiniaturize(_:)),"m")])
         NSApp.helpMenu = add("Help",[item("Brewlane Help",#selector(help))])
         NSApp.mainMenu = bar
+        syncShortcuts()
     }
     private func syncStatusItem() {
         guard model.menuBar else {
@@ -158,6 +215,11 @@ import Darwin
         for i in [item("Open Brewlane",#selector(openMain)),item("Check for Updates",#selector(packageUpdates)),item("Review Updates…",#selector(reviewUpdates)),.separator(),item("Settings…",#selector(openSettings)),NSMenuItem(title:"Quit Brewlane",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"")] { menu.addItem(i) }
         statusItem?.menu = menu
     }
+}
+private final class SettingsPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+    override func cancelOperation(_ sender: Any?) { AppController.current?.closeSettings() }
 }
 extension Notification.Name {
     static let brewRefresh = Notification.Name("BrewlaneRefresh")

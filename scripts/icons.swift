@@ -20,16 +20,16 @@ func draw(_ size: Int, dark: Bool, path: String) throws {
     let highlight = NSBezierPath(roundedRect:NSRect(x:5.1,y:5.1,width:109.8,height:109.8),xRadius:26,yRadius:26)
     grey(1).withAlphaComponent(0.08).setStroke(); highlight.lineWidth=0.7; highlight.stroke()
     shell(10,100,22,0.098,0.047,0.031)
-    // Cube occupies the same optical width as Onyx's prompt (~59 units including stroke).
+    // Cube uses a slightly larger outline and uniform thin strokes to match the optical weight of the other Lane icons.
     let p = NSBezierPath()
     func pt(_ x:CGFloat,_ y:CGFloat)->NSPoint { NSPoint(x:x,y:120-y) }
-    p.move(to:pt(34.5,46)); p.line(to:pt(60,32)); p.line(to:pt(85.5,46)); p.line(to:pt(85.5,74)); p.line(to:pt(60,88)); p.line(to:pt(34.5,74)); p.close()
-    grey(0.98).setStroke(); p.lineWidth=7.65; p.lineCapStyle = .round; p.lineJoinStyle = .round; p.stroke(); p.removeAllPoints()
-    p.move(to:pt(34.5,46)); p.line(to:pt(60,60)); p.line(to:pt(85.5,46))
-    p.move(to:pt(60,60)); p.line(to:pt(60,88))
-    p.move(to:pt(47.25,39)); p.line(to:pt(72.75,53))
+    p.move(to:pt(31,44)); p.line(to:pt(60,28)); p.line(to:pt(89,44)); p.line(to:pt(89,76)); p.line(to:pt(60,92)); p.line(to:pt(31,76)); p.close()
+    grey(0.98).setStroke(); p.lineWidth=4.8; p.lineCapStyle = .round; p.lineJoinStyle = .round; p.stroke(); p.removeAllPoints()
+    p.move(to:pt(31,44)); p.line(to:pt(60,60)); p.line(to:pt(89,44))
+    p.move(to:pt(60,60)); p.line(to:pt(60,92))
+    p.move(to:pt(45.5,36)); p.line(to:pt(74.5,52))
     grey(0.98).setStroke()
-    p.lineWidth=6.8; p.lineCapStyle = .round; p.lineJoinStyle = .round; p.stroke()
+    p.lineWidth=4.8; p.lineCapStyle = .round; p.lineJoinStyle = .round; p.stroke()
     NSGraphicsContext.restoreGraphicsState()
     guard let data = b.representation(using:.png,properties:[:]) else { throw CocoaError(.fileWriteUnknown) }
     try data.write(to:URL(fileURLWithPath:path))

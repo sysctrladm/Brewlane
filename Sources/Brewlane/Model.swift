@@ -36,9 +36,12 @@ struct Cache: Codable {
 }
 struct Plan: Identifiable {
     var id = UUID(); var title: String; var message: String; var commands: [[String]]; var destructive = false
+    var uninstallItems: [PackageItem] = []
+    var afterUninstall: [[String]] = []
+    var reviewedCleanup = false
 }
 @MainActor final class Model: ObservableObject {
-    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.2"
     @Published var page: Page = .installed
     @Published var inventory: [PackageItem] = []
     @Published var catalog: [PackageItem] = []
@@ -53,18 +56,40 @@ struct Plan: Identifiable {
     @Published var updateStatusKnown = false
     @Published var catalogQuery: String?
     private var pendingSearch: String?
+    private var latestSearch = ""
     private var pendingManagement: Page?
     @Published var output = ""
+    @Published var operationSummary = ""
+    @Published var operationSuccess: Bool?
     @Published var error: String?
     @Published var plan: Plan?
     @Published var failedPlan: Plan?
     @Published var release: Release?
+    @Published var appUpdateStatus = "Not checked yet"
+    @Published var checkingApp = false
+    @Published var settingsSection = "General"
+    @Published var settingsOpen = false
+    @Published var shortcuts: [String:LaneShortcut] = [:]
+    func shortcut(_ action: ShortcutAction) -> LaneShortcut { shortcuts[action.rawValue] ?? action.standard }
+    func setShortcut(_ action: ShortcutAction,_ value: LaneShortcut) -> String? {
+        if value.reserved { return "This shortcut is reserved for a standard macOS action." }
+        if let conflict = ShortcutAction.allCases.first(where:{$0 != action && shortcut($0) == value}) { return "Already assigned to "+conflict.title+"." }
+        shortcuts[action.rawValue] = value; saveShortcuts(); return nil
+    }
+    func resetShortcuts() { shortcuts = [:]; saveShortcuts() }
+    private func saveShortcuts() { defaults.set(try? JSONEncoder().encode(shortcuts),forKey:"shortcuts") }
+
     @Published var queue: [String] = []
     @Published var index = 0
     @Published var cancelQueue = false
     @Published var notes: [String:String] = [:]
     @Published var security = ""
     @Published var detail: [String:String] = [:]
+    @Published var inspected = Set<String>()
+    @Published var detailErrors: [String:String] = [:]
+    @Published var inspecting: String?
+    private var requestedInspection: PackageItem?
+    private var detailGeneration = 0
     @Published var storage = ""
     @Published var path: String
     @Published var proxy: String
@@ -81,7 +106,6 @@ struct Plan: Identifiable {
     @Published var launchAtLogin: Bool
     private let defaults = UserDefaults.standard
     private var started = false
-    private var checkingApp = false
     private var lastAppCheck = Date.distantPast
     private var lastPackageCheck = Date.distantPast
     private let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Brewlane", isDirectory: true)
@@ -100,6 +124,7 @@ struct Plan: Identifiable {
         launchAtLogin = SMAppService.mainApp.status == .enabled
         page = Page(rawValue: startupPage) ?? .installed
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        if let data = d.data(forKey:"shortcuts"), let saved = try? JSONDecoder().decode([String:LaneShortcut].self,from:data) { shortcuts = saved }
         loadCache()
         history = read("history.json", as: [Event].self) ?? []
         notes = read("notes.json", as: [String:String].self) ?? [:]
@@ -137,7 +162,7 @@ struct Plan: Identifiable {
     func setPath(_ value: String) {
         guard !busy, plan == nil else { return }
         guard value.hasPrefix("/"), FileManager.default.isExecutableFile(atPath:value) else { error = "Select an executable brew file."; return }
-        path = value; saveSettings(); inventoryLoaded = false; inventoryFailure = false; updateStatusKnown = false; catalogQuery = nil; inventory = []; catalog = []; services = []; taps = []; checked = nil; detail = [:]; security = ""; storage = ""; loadCache()
+        path = value; saveSettings(); inventoryLoaded = false; inventoryFailure = false; updateStatusKnown = false; catalogQuery = nil; inventory = []; catalog = []; services = []; taps = []; checked = nil; detail = [:]; inspected = []; detailErrors = [:]; detailGeneration += 1; security = ""; storage = ""; loadCache()
         Task { await refresh(); await loadManagement(page); if page == .discover { await discover("") } }
     }
     private var key: String { Data(path.utf8).base64EncodedString().replacingOccurrences(of:"/",with:"_") }
@@ -175,9 +200,9 @@ struct Plan: Identifiable {
     func start(verification: Bool = false) async {
         guard !started else { return }; started = true
         pruneLogs(); record("Brewlane started",true)
+        if autoApp && !verification { Task { await checkApp(manual:false) } }
         if !path.isEmpty { await refresh(); if page == .discover { await discover("") } else { await loadManagement(page) } } else { status = "Homebrew not found" }
         if verification { return }
-        if autoApp { Task { await checkApp(manual:false) } }
         if interval > 0 && !path.isEmpty { await refresh(updateMetadata:true) }
         Task { [weak self] in
             while !Task.isCancelled {
@@ -192,7 +217,8 @@ struct Plan: Identifiable {
     }
     private func finishWork() {
         busy = false
-        if let query = pendingSearch { pendingSearch = nil; if page == .discover { Task { await discover(query) } } }
+        if let query = pendingSearch { pendingSearch = nil; if page == .discover && plan == nil { Task { await discover(query) } } }
+        if let item = requestedInspection { requestedInspection = nil; Task { await inspect(item) } }
         if let p = pendingManagement { pendingManagement = nil; if page == p { Task { await loadManagement(p) } } }
     }
     func tick() async {
@@ -200,6 +226,7 @@ struct Plan: Identifiable {
         if !path.isEmpty && interval > 0 && Date().timeIntervalSince(lastPackageCheck) >= Double(interval)*3600 { await refresh(updateMetadata:true) }
     }
     private func inventoryRefresh(_ r: BrewRunner) async throws -> Bool {
+        let previousItems = Dictionary(inventory.map { ($0.id,$0.installed) },uniquingKeysWith:{ first,_ in first })
         var result: [PackageItem] = []
         var infoError: Error?
         do {
@@ -219,6 +246,8 @@ struct Plan: Identifiable {
             if result.isEmpty { throw error }
             record("Installed list cross-check unavailable; JSON inventory retained",false)
         }
+        let currentItems = Dictionary(result.map { ($0.id,$0.installed) },uniquingKeysWith:{ first,_ in first })
+        for id in Array(inspected) where previousItems[id] != currentItems[id] { inspected.remove(id); detail[id]=nil; detailErrors[id]=nil }
         inventory = result; inventoryLoaded = true; inventoryFailure = false; saveCache()
         var args = ["outdated","--json=v2"]; if greedy { args.append("--greedy") }
         do { try BrewParser.applyOutdated((try await r.run(args,allowed:[0,1])).data,to:&result) }
@@ -251,8 +280,9 @@ struct Plan: Identifiable {
         } catch { inventoryFailure = true; status = "Inventory unavailable"; self.error = error.localizedDescription; record("Inventory refresh failed",false) }
     }
     func discover(_ search: String) async {
-        guard !path.isEmpty else { return }
-        if busy { pendingSearch = search; return }; pendingSearch = nil; busy = true; status = "Searching packages…"; defer { finishWork() }
+        guard !path.isEmpty, plan == nil else { return }
+        latestSearch = search
+        if busy { pendingSearch = search; return }; pendingSearch = nil; busy = true; status = "Searching packages…"; defer { if status == "Searching packages…" { status = "Homebrew ready" }; finishWork() }
         do {
             let query = search.trimmingCharacters(in:.whitespacesAndNewlines)
             guard query.isEmpty || !query.hasPrefix("-") else { throw BrewError.invalidName }
@@ -265,20 +295,33 @@ struct Plan: Identifiable {
                     result.append(inventory.first(where:{$0.id == p.id}) ?? p)
                 }
             }
+            guard latestSearch.trimmingCharacters(in:.whitespacesAndNewlines) == query, page == .discover else { return }
+            guard !Task.isCancelled else { return }
             var seen = Set<String>(); catalog = result.filter { seen.insert($0.id).inserted }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             catalogQuery = query; saveCache(); status = "Homebrew ready"
-        } catch { self.error = error.localizedDescription; status = "Search unavailable" }
+        } catch { if !Task.isCancelled && latestSearch == search && page == .discover { self.error = error.localizedDescription; status = "Search unavailable" } }
     }
-    func inspect(_ p: PackageItem) async {
-        guard !busy else { return }; busy = true; defer { finishWork() }
+    func inspect(_ p: PackageItem, force: Bool = false) async {
+        if force { inspected.remove(p.id); detailErrors[p.id] = nil }
+        guard !inspected.contains(p.id), !path.isEmpty, plan == nil else { return }
+        if busy || inspecting != nil { requestedInspection = p; return }
+        requestedInspection = nil
+        inspecting = p.id; detailErrors[p.id] = nil
+        let generation = detailGeneration, installation = path, r = runner
+        defer {
+            inspecting = nil
+            if let next = requestedInspection, plan == nil { requestedInspection = nil; Task { await inspect(next) } }
+        }
         do {
-            let r = runner
             let data = try await r.run(["info","--json=v2",p.kind.flag,p.token])
-            if let item = try BrewParser.inventory(data.data).first {
-                if let i = catalog.firstIndex(where:{$0.id == p.id}) { catalog[i] = item }
-                if let i = inventory.firstIndex(where:{$0.id == p.id}) {
-                    var enriched = item; enriched.outdated = inventory[i].outdated; inventory[i] = enriched
-                }
+            guard installation == path, generation == detailGeneration else { return }
+            guard var item = try BrewParser.inventory(data.data).first(where:{$0.kind == p.kind}) else { throw BrewError.malformed }
+            // Preserve the selected identity even when Homebrew returns a qualified name.
+            item.token = p.token
+            if item.installed.isEmpty && !p.installed.isEmpty { item.installed = p.installed }
+            if let i = catalog.firstIndex(where:{$0.id == p.id}) { catalog[i] = item }
+            if let i = inventory.firstIndex(where:{$0.id == p.id}) {
+                item.outdated = inventory[i].outdated; inventory[i] = item
             }
             if !p.installed.isEmpty {
                 let result = try await r.run([p.kind == .formula ? "--cellar" : "--caskroom",p.token])
@@ -288,12 +331,14 @@ struct Plan: Identifiable {
                     let size = try await BrewRunner(path:"/usr/bin/du").run(["-sh",location])
                     text += "\n" + (size.stdout.split(separator:"\t").first.map(String.init) ?? "")
                 }
+                guard installation == path, generation == detailGeneration else { return }
                 detail[p.id] = text
             }
-        } catch { self.error = error.localizedDescription }
+            inspected.insert(p.id)
+        } catch { if installation == path, generation == detailGeneration { detailErrors[p.id] = error.localizedDescription } }
     }
     func loadManagement(_ p: Page) async {
-        guard [.services,.taps,.maintenance].contains(p), !path.isEmpty else { return }
+        guard [.services,.taps,.maintenance].contains(p), plan == nil, !path.isEmpty else { return }
         if busy { pendingManagement = p; return }; busy = true; defer { finishWork() }
         do {
             switch p {
@@ -309,13 +354,20 @@ struct Plan: Identifiable {
             case .maintenance:
                 let cache = try await runner.run(["--cache"]).stdout.trimmingCharacters(in:.whitespacesAndNewlines)
                 if cache.hasPrefix("/"), FileManager.default.fileExists(atPath:cache) {
-                    storage = try await BrewRunner(path:"/usr/bin/du").run(["-sh",cache]).stdout
+                    let result = try await BrewRunner(path:"/usr/bin/du").run(["-sh",cache])
+                    let size = result.stdout.split(separator:"\t").first.map(String.init) ?? "Unknown"
+                    storage = size+"\n"+cache
                 } else { storage = "Cache not present" }
             default: break
             }
         } catch { self.error = error.localizedDescription }
     }
     func propose(_ action: String,_ items: [PackageItem]) {
+        guard !busy, plan == nil else { return }
+        if action == "uninstall" {
+            guard !items.isEmpty else { return }
+            plan = Plan(title:"Uninstall "+(items.count == 1 ? items[0].name : "\(items.count) packages"),message:items.map(\.name).joined(separator:", "),commands:[],destructive:true,uninstallItems:items); return
+        }
         do {
             let commands = try items.map { try BrewParser.packageCommand(action,$0) }
             guard !commands.isEmpty else { return }
@@ -324,45 +376,96 @@ struct Plan: Identifiable {
             plan = Plan(title:action.capitalized+" "+(items.count == 1 ? items[0].name : "\(items.count) packages"),message:items.map(\.name).joined(separator:", ")+extra,commands:commands,destructive:action == "uninstall")
         } catch { self.error = error.localizedDescription }
     }
+    func prepareUninstall(_ items:[PackageItem],zap:Bool,dependencies:Bool,cache:Bool) async {
+        guard !busy else { return }; busy=true; defer { finishWork() }
+        status = "Preparing uninstall review…"
+        do {
+            let commands = try items.map { try BrewParser.uninstallCommand($0,zap:zap) }
+            let selectedIDs = Set(items.map(\.id))
+            let dependents = inventory.filter { installed in !selectedIDs.contains(installed.id) && items.contains { installed.dependencies.contains($0.token) || installed.dependencies.contains($0.name) } }
+            let followup = try BrewParser.cleanupCommands(items,dependencies:dependencies,cache:cache)
+            let r = runner
+            var review: [String] = []
+            if !dependents.isEmpty { review.append("Required by: "+dependents.map(\.name).joined(separator:", ")) }
+            for (item,command) in zip(items,commands) {
+                let preview = try await r.run(command+["--dry-run"])
+                review.append(item.name+"\n"+preview.stdout+"\n"+preview.stderr)
+                if zap && item.kind == .cask {
+                    let info = try await r.run(["info","--json=v2","--cask",item.token])
+                    review.append("Declared zap data (may include preferences or shared files):\n"+(try BrewParser.zapDeclarations(info.data)))
+                }
+            }
+            if !followup.isEmpty { review.append("After uninstall, Brewlane will preview the requested cleanup and ask for separate confirmation. Unused dependencies may include other orphaned packages.") }
+            plan = Plan(title:"Review uninstall",message:review.joined(separator:"\n\n"),commands:commands,destructive:true,afterUninstall:followup)
+            status = "Review uninstall"
+        } catch { self.error = "Uninstall preview failed; nothing was removed. "+error.localizedDescription; status = "Uninstall preview failed" }
+    }
+    private func cleanupReview(_ commands:[[String]],runner:BrewRunner) async throws -> Plan {
+        var review: [String] = []
+        for command in commands {
+            let preview = try await runner.run(command+["--dry-run"])
+            review.append("brew "+command.joined(separator:" ")+"\n"+preview.stdout+"\n"+preview.stderr)
+        }
+        return Plan(title:"Review cleanup",message:review.joined(separator:"\n\n"),commands:commands,destructive:true,reviewedCleanup:true)
+    }
     func previewCleanup(_ action: String) async {
         guard !busy else { return }; busy = true; defer { finishWork() }
         do {
             let args = action == "autoremove" ? ["autoremove"] : action == "cache" ? ["cleanup","--prune=all"] : ["cleanup"]
-            let preview = try await runner.run(args+["--dry-run"])
-            plan = Plan(title:"Review cleanup",message:preview.stdout+"\n"+preview.stderr,commands:[args],destructive:true)
+            plan = try await cleanupReview([args],runner:runner)
         } catch { self.error = error.localizedDescription }
     }
     func report(_ command: [String], title: String) async {
-        guard !busy else { return }; busy = true; status = title; output = ""; defer { finishWork(); status = inventoryFailure ? "Inventory unavailable" : "Homebrew ready" }
+        guard !busy else { return }; busy = true; status = title; output = ""; operationSummary=title; operationSuccess=nil; defer { finishWork(); status = inventoryFailure ? "Inventory unavailable" : "Homebrew ready" }
         do {
             let result = try await runner.run(command,allowed: ["Homebrew Doctor","Security findings"].contains(title) ? [0,1] : [0])
             output = result.stdout+"\n"+result.stderr
             if title == "Security findings" { guard (try? JSONSerialization.jsonObject(with:result.data)) != nil else { throw BrewError.failed(result.status,result.stderr+"\n"+result.stdout) }; security = output; output = "Coverage: supported formulae only; casks are not scanned.\n"+output }
+            operationSuccess = result.status == 0
+            operationSummary = result.status == 0 ? title+" completed" : title+" reported findings"
+            if title == "Homebrew Doctor",result.status == 0,let line = result.stdout.split(whereSeparator:\.isNewline).first ?? result.stderr.split(whereSeparator:\.isNewline).first { operationSummary = String(line.prefix(180)) }
             record(title,result.status == 0)
-        } catch { self.error = error.localizedDescription; record(title,false) }
+        } catch { operationSuccess=false; operationSummary=title+" failed"; self.error = error.localizedDescription; record(title,false) }
     }
     func execute(_ p: Plan) async {
         guard !busy else { return }
-        busy = true; failedPlan=nil; cancelQueue = false; index = 0; output = ""; queue = p.commands.map { $0.prefix(1).joined(separator:" ")+" "+($0.last ?? "") }
+        busy = true; failedPlan=nil; cancelQueue = false; index = 0; output = ""; operationSuccess=nil; operationSummary=p.title; detailGeneration += 1; inspected=[]; detailErrors=[:]; detail=[:]; queue = p.commands.map { $0.prefix(1).joined(separator:" ")+" "+($0.last ?? "") }
         let r = runner
+        if p.reviewedCleanup {
+            do {
+                let fresh = try await cleanupReview(p.commands,runner:r)
+                if fresh.message != p.message {
+                    plan = fresh; queue=[]; operationSummary="Cleanup preview changed"; operationSuccess=nil; finishWork(); return
+                }
+            } catch {
+                queue=[]; operationSummary="Cleanup preview failed"; operationSuccess=false; self.error=error.localizedDescription; finishWork(); return
+            }
+        }
+        var completed = true
         for (i,args) in p.commands.enumerated() {
-            if cancelQueue { break }; index = i; status = queue[i]
+            if cancelQueue { completed=false; break }; index = i; status = queue[i]
             do {
                 _ = try await r.run(args,onOutput:{ text in Task { @MainActor in self.output = text } })
                 record(queue[i],true,operation:true)
             } catch {
-                self.error = error.localizedDescription; record(queue[i],false,operation:true)
-                if !args.contains("cleanup") && !args.contains("autoremove") { failedPlan = Plan(title:"Retry "+p.title,message:"Review the failed and remaining commands before retrying.",commands:Array(p.commands[i...]),destructive:p.destructive) }; break
+                completed=false; self.error = error.localizedDescription; record(queue[i],false,operation:true)
+                if !args.contains("cleanup") && !args.contains("autoremove") && !args.contains("uninstall") { failedPlan = Plan(title:"Retry "+p.title,message:"Review the failed and remaining commands before retrying.",commands:Array(p.commands[i...]),destructive:p.destructive,afterUninstall:p.afterUninstall) }; break
             }
         }
+        operationSuccess = completed && !cancelQueue
+        operationSummary = cancelQueue ? "Queue stopped" : completed ? p.title+" completed" : p.title+" failed"
         queue = []; status = "Refreshing…"
         do { let current = try await inventoryRefresh(r); status = current ? "Homebrew ready" : "Inventory refreshed; update status unavailable" }
         catch { inventoryFailure = true; self.error = error.localizedDescription; status = "Refresh failed" }
+        if completed && !cancelQueue && !p.afterUninstall.isEmpty {
+            do { plan = try await cleanupReview(p.afterUninstall,runner:r) }
+            catch { self.error = "Uninstall completed, but cleanup preview failed. No cleanup was run. "+error.localizedDescription }
+        }
         finishWork()
-        await loadManagement(page)
+        if plan == nil { await loadManagement(page) }
     }
     func checkApp(manual: Bool) async {
-        guard !checkingApp else { return }; checkingApp = true; lastAppCheck = Date(); defer { checkingApp = false }
+        guard !checkingApp else { return }; checkingApp = true; appUpdateStatus = "Checking for updates…"; lastAppCheck = Date(); defer { checkingApp = false }
         do {
             let url = URL(string:"https://api.github.com/repos/sysctrladm/brewlane/releases/latest")!
             var req = URLRequest(url:url,timeoutInterval:15); req.setValue("application/vnd.github+json",forHTTPHeaderField:"Accept")
@@ -370,14 +473,15 @@ struct Plan: Identifiable {
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
             let found = try JSONDecoder().decode(Release.self,from:data)
             if !found.prerelease && !found.draft && BrewParser.newer(found.tag_name,than:Self.version) {
+                appUpdateStatus = "Brewlane "+found.tag_name+" is available."
                 let version = defaults.string(forKey:"noticeVersion")
                 let when = defaults.object(forKey:"noticeTime") as? Date ?? .distantPast
                 if manual || version != found.tag_name || Date().timeIntervalSince(when) >= 86400 {
                     release = found; defaults.set(found.tag_name,forKey:"noticeVersion"); defaults.set(Date(),forKey:"noticeTime")
                 }
-            } else if manual { error = "Brewlane is up to date." }
+            } else { appUpdateStatus = "You’re using the latest version."; release = nil }
             record("Application update checked",true)
-        } catch { if manual { self.error = "Could not check for application updates: "+error.localizedDescription }; record("Application update check failed",false) }
+        } catch { appUpdateStatus = "Could not check for updates. "+error.localizedDescription; record("Application update check failed",false) }
     }
     func bundle(importing: Bool) {
         guard !busy else { return }

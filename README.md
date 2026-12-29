@@ -46,7 +46,7 @@ Create an empty GitHub repository named `sysctrladm/brewlane`, without initializ
 ```sh
 git init -b main
 git add .
-git commit -m "Brewlane v0.1.0"
+git commit -m "Brewlane v0.1.2"
 git remote add origin https://github.com/sysctrladm/brewlane.git
 git push -u origin main
 ```
@@ -57,10 +57,12 @@ The only manually uploaded release asset is the universal DMG; GitHub supplies i
 
 ## Use
 
-- Select a package and use Load Details to inspect it; use More Actions or the contextual menu for package actions.
+- Select a package to load details automatically; use More Actions or the contextual menu for package actions.
 - Search Discover by typing in the search field (the query is debounced); Return also submits the query. Refresh checks the installation; the Updates page refresh explicitly updates Homebrew metadata.
 - To see automatically installed dependencies, choose Show All in Installed or disable Hide dependencies in Installed under Settings > General.
 - Upgrade Selected honors pinned formulae; Homebrew itself may upgrade additional dependencies required by an operation. Cancel Queue stops after the current command completes; it does not kill a running installer.
+- Uninstall offers cask zap (declared leftovers), unused dependencies and package-specific cache cleanup. Review Homebrew’s dry-run output before removal; cleanup is previewed again after successful uninstall and requires separate confirmation. Zap can remove preferences and shared files; files unknown to Homebrew are not deleted.
+- Settings opens centered on General; About, software update status and editable keyboard shortcuts are available there.
 - Maintenance offers live dry-run output before cleanup. Standard cleanup can remove old versions and stale downloads; the all-cache option is more aggressive. Homebrew ultimately determines what it can remove.
 - Security Findings uses the installed Homebrew version's `brew vulns --json` command. Older versions without this command will show an error. It covers supported formulae, not casks, unsupported sources, all installed artifacts or malware. Review the returned coverage information.
 - Brewfile imports can execute Ruby; only select a file you trust. Imports do not request cleanup or upgrades.

@@ -20,12 +20,12 @@ for mode, fg in [('light','#fafafa'),('dark','#050505')]:
     assert (shell['x'],shell['width'],shell['rx']) == ('4','112','27')
     assert icon.find('s:g',ns).attrib['stroke'] == fg
     assert icon.attrib['viewBox'] == '-8.9655172414 -8.9655172414 137.9310344828 137.9310344828'
-    assert icon.find('s:g/s:path',ns).attrib['stroke-width'] == '7.65'
-import struct
-for name, size in [('background.png',(600,270)),('background@2x.png',(1200,540))]:
-    data = (root / 'Resources' / 'DMG' / name).read_bytes()
-    assert data[:8] == b'\x89PNG\r\n\x1a\n'
-    assert struct.unpack('>II',data[16:24]) == size
+    assert icon.find('s:g/s:path',ns).attrib['stroke-width'] == '4.8'
+background = (root / 'scripts/background.swift').read_text()
+assert 'Install Brewlane' in background and 'Designed for your Mac.' in background
+assert 'width = 600, height = 306' in background
+layout = (root / 'scripts/layout.py').read_text()
+assert '600, 306' in layout and '(150, 153)' in layout and '(450, 153)' in layout
 workflow = (root / '.github/workflows/build.yml').read_text()
 assert 'branches: [main]' in workflow
 assert "github.ref == 'refs/heads/main'" in workflow

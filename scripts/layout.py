@@ -4,9 +4,9 @@ import argparse
 from pathlib import Path
 import struct
 
-WINDOW_WIDTH, WINDOW_HEIGHT = 600, 270
+WINDOW_WIDTH, WINDOW_HEIGHT = 600, 306
 ICON_SIZE, LABEL_SIZE = 96.0, 14.0
-POSITIONS = {'Brewlane.app': (150, 101), 'Applications': (450, 101)}
+POSITIONS = {'Brewlane.app': (150, 153), 'Applications': (450, 153)}
 BOUNDS = '{{100, 100}, {%d, %d}}' % (WINDOW_WIDTH, WINDOW_HEIGHT)
 BACKGROUND = '.background.tiff'
 

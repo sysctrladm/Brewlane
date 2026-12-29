@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 public enum Kind: String, Codable, CaseIterable, Sendable {
     case formula, cask
@@ -26,12 +31,13 @@ public struct PackageItem: Codable, Identifiable, Hashable, Sendable {
     }
 }
 public enum BrewError: LocalizedError {
-    case invalidName, missing, malformed, failed(Int32, String)
+    case invalidName, missing, malformed, timedOut, failed(Int32, String)
     public var errorDescription: String? {
         switch self {
         case .invalidName: return "Invalid package or tap name."
         case .missing: return "Homebrew was not found. Choose an existing brew executable in Settings."
         case .malformed: return "Homebrew returned unexpected data."
+        case .timedOut: return "The read-only command timed out. Try refreshing again."
         case .failed(let code, let output): return "Homebrew exited with status \(code).\n" + String(output.suffix(6000))
         }
     }
@@ -130,6 +136,26 @@ public enum BrewParser {
         guard let a = parse(remote), let b = parse(local) else { return false }
         return b.lexicographicallyPrecedes(a)
     }
+    public static func uninstallCommand(_ item: PackageItem,zap: Bool) throws -> [String] {
+        let command = try packageCommand("uninstall",item)
+        return zap && item.kind == .cask ? ["uninstall","--cask","--zap",item.token] : command
+    }
+    public static func cleanupCommands(_ items: [PackageItem],dependencies: Bool,cache: Bool) throws -> [[String]] {
+        guard items.allSatisfy({validName($0.token)}) else { throw BrewError.invalidName }
+        var commands: [[String]] = []
+        if cache {
+            for token in Set(items.map(\.token)).sorted() { commands.append(["cleanup","--scrub","--prune=all",token]) }
+        }
+        if dependencies { commands.append(["autoremove"]) }
+        return commands
+    }
+    public static func zapDeclarations(_ data: Data) throws -> String {
+        guard let root = try JSONSerialization.jsonObject(with:data) as? [String:Any],
+              let casks = root["casks"] as? [[String:Any]], !casks.isEmpty else { throw BrewError.malformed }
+        let zaps = casks.flatMap { ($0["artifacts"] as? [[String:Any]] ?? []).compactMap { $0["zap"] } }
+        guard !zaps.isEmpty else { return "No zap declarations returned by Homebrew." }
+        return String(decoding:try JSONSerialization.data(withJSONObject:zaps,options:[.prettyPrinted,.sortedKeys]),as:UTF8.self)
+    }
     public static func packageCommand(_ action: String, _ item: PackageItem) throws -> [String] {
         guard validName(item.token), ["install","upgrade","reinstall","uninstall","pin","unpin"].contains(action),
               !(["pin","unpin"].contains(action) && item.kind == .cask) else { throw BrewError.invalidName }
@@ -154,7 +180,7 @@ public struct BrewRunner: Sendable {
         #endif
         return paths.filter { FileManager.default.isExecutableFile(atPath: $0) }
     }
-    public func run(_ arguments: [String], allowed: Set<Int32> = [0], onOutput: (@Sendable (String) -> Void)? = nil) async throws -> CommandResult {
+    public func run(_ arguments: [String], allowed: Set<Int32> = [0], timeout: TimeInterval? = nil, onOutput: (@Sendable (String) -> Void)? = nil) async throws -> CommandResult {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
@@ -173,17 +199,40 @@ public struct BrewRunner: Sendable {
                     var env = ProcessInfo.processInfo.environment
                     env["PATH"] = URL(fileURLWithPath: self.path).deletingLastPathComponent().path + ":/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
                     env["HOMEBREW_NO_AUTO_UPDATE"] = "1"; env["HOMEBREW_NO_INSTALL_CLEANUP"] = "1"; env["HOMEBREW_NO_ANALYTICS"] = "1"; env["HOMEBREW_NO_COLOR"] = "1"; env["NONINTERACTIVE"] = "1"; env["HOMEBREW_NO_EMOJI"] = "1"; env["TERM"] = "dumb"
+                    if ["uninstall","cleanup"].contains(arguments.first ?? "") { env["HOMEBREW_NO_AUTOREMOVE"] = "1" }
                     if !self.proxy.isEmpty { for k in ["http_proxy","https_proxy","HTTP_PROXY","HTTPS_PROXY"] { env[k] = self.proxy } }
                     process.environment = env; process.standardInput = FileHandle.nullDevice
                     process.standardOutput = oh; process.standardError = eh
                     try process.run()
-                    var last = ""
+                    // Read only newly appended bytes, keeping a bounded display tail.
+                    let or = try FileHandle(forReadingFrom:out), er = try FileHandle(forReadingFrom:err)
+                    defer { try? or.close(); try? er.close() }
+                    var tail = Data()
+                    var deadline = timeout.map { ProcessInfo.processInfo.systemUptime + $0 }
+                    if deadline == nil && (arguments.contains("--dry-run") || ["info","list","outdated","search","formulae","casks","--cache","--cellar","--caskroom","doctor","vulns"].contains(arguments.first ?? "") || arguments == ["services","list","--json"] || arguments == ["tap"] || self.path == "/usr/bin/du") {
+                        deadline = ProcessInfo.processInfo.systemUptime + 120
+                    }
+                    var timedOut = false
                     while process.isRunning {
+                        if let deadline, ProcessInfo.processInfo.systemUptime >= deadline {
+                            timedOut = true; process.terminate(); break
+                        }
                         if let onOutput {
-                            let now = String((String(decoding: (try? Data(contentsOf: out)) ?? Data(), as: UTF8.self) + "\n" + String(decoding: (try? Data(contentsOf: err)) ?? Data(), as: UTF8.self)).suffix(16000))
-                            if now != last { last = now; onOutput(now) }
+                            let a = (try? or.readToEnd()) ?? Data(), b = (try? er.readToEnd()) ?? Data()
+                            if !a.isEmpty || !b.isEmpty {
+                                tail.append(a); tail.append(b)
+                                if tail.count > 65536 { tail = Data(tail.suffix(65536)) }
+                                onOutput(String(decoding:tail,as:UTF8.self))
+                            }
                         }
                         Thread.sleep(forTimeInterval: 0.35)
+                    }
+                    if timedOut {
+                        // Read-only checks can be killed if they ignore SIGTERM.
+                        let grace = ProcessInfo.processInfo.systemUptime + 3
+                        while process.isRunning && ProcessInfo.processInfo.systemUptime < grace { Thread.sleep(forTimeInterval:0.1) }
+                        if process.isRunning { kill(process.processIdentifier,SIGKILL) }
+                        process.waitUntilExit(); throw BrewError.timedOut
                     }
                     process.waitUntilExit()
                     let result = CommandResult(status: process.terminationStatus, stdout: String(decoding: try Data(contentsOf: out), as: UTF8.self), stderr: String(decoding: try Data(contentsOf: err), as: UTF8.self))

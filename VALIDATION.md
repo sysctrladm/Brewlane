@@ -1,4 +1,14 @@
-# Validation — Brewlane 0.1.0
+# Validation — Brewlane 0.1.2
+
+## v0.1.2 refinement
+
+- Baseline verified byte-for-byte against the delivered v0.1.0 redesign-repair patch; all work is incremental.
+- Linux static checks and clean Git patch application are exercised before delivery. macOS Swift compilation, XCTest, UI appearance, modal/shortcut interaction, actual Homebrew mutation and mounted Finder rendering are not executed here.
+- CI retains universal architecture/signature/DMG verification and launches the app, checking the titlebar-less Settings/About window and native shortcut menu construction. It also typechecks the native icon and DMG background generators.
+- The installer is generated from the supplied Portlane screenshot proportions, with a 600×306 content area, 96-point Finder icons and the header/footer in both Retina and standard resolutions. Exact Finder visual appearance requires macOS review; Finder itself controls window placement and initial selection.
+- Read-only command timeouts terminate a stuck read-only process; modifying commands are not forcibly timed out to avoid interrupting an installer. Complete uninstall uses Homebrew’s documented dry-run and zap support, with a separate cleanup preview after removal. It does not delete arbitrary user files or bypass dependency protections. Older Homebrew versions lacking uninstall dry-run report a preview failure rather than remove without review.
+- Shortcut capture accepts printable keys with Command, Control or Option; standard native editing shortcuts and duplicate assignments are rejected. The OS may reserve additional shortcuts.
+- See the native acceptance checklist below, including Settings placement, editable shortcuts, white/dark appearance, inspector loading, output expansion and uninstall/cleanup confirmation.
 
 ## v0.1.0 redesign and repair (after build-fix-02)
 
@@ -47,7 +57,7 @@ The workflow runs XCTest, including a read-only Homebrew inventory parser integr
 ## Known limitations
 
 - No real GUI screenshot is included because no native GUI was available.
-- macOS Finder and the unlaunched application use the static bundle icon. About and the running Dock icon use appearance-aware variants. Finder window positioning/opening is controlled by Finder; the DMG specifies a 600×270 layout but cannot guarantee exact physical screen centering.
+- macOS Finder and the unlaunched application use the static bundle icon. About and the running Dock icon use appearance-aware variants. Finder window positioning/opening is controlled by Finder; the old v0.1.0 DMG specified a 600×270 layout (v0.1.2 uses 600×306) but cannot guarantee exact physical screen centering.
 - Homebrew commands requiring an interactive terminal or privileges are not automated. No credentials are stored by Brewlane. It does not support managing root-owned services.
 - Security reports are provided as Homebrew's output, with an explicit coverage caveat; a fully empty or clean report is not a security guarantee. Reverse dependencies are based on inventory metadata, and Homebrew itself enforces removal constraints.
 - Package details and disk sizes are loaded on demand. Maintenance shows cache size and Homebrew dry-run output rather than a separate calculated storage breakdown. The fixed Settings shortcuts list documents native key bindings; shortcuts are not custom-remappable.

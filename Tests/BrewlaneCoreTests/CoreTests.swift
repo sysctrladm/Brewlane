@@ -20,6 +20,26 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try BrewParser.packageCommand("uninstall",PackageItem(token:"--force",name:"bad",kind:.formula)))
         XCTAssertThrowsError(try BrewParser.packageCommand("pin",PackageItem(token:"test",name:"test",kind:.cask)))
     }
+    func testUninstallAndCleanupCommands() throws {
+        let cask = PackageItem(token:"example",name:"Example",kind:.cask)
+        let formula = PackageItem(token:"jq",name:"jq",kind:.formula)
+        XCTAssertEqual(try BrewParser.uninstallCommand(cask,zap:true),["uninstall","--cask","--zap","example"])
+        XCTAssertEqual(try BrewParser.uninstallCommand(cask,zap:false),["uninstall","--cask","example"])
+        XCTAssertEqual(try BrewParser.uninstallCommand(formula,zap:true),["uninstall","--formula","jq"])
+        XCTAssertEqual(try BrewParser.cleanupCommands([cask,formula],dependencies:true,cache:true),[["cleanup","--scrub","--prune=all","example"],["cleanup","--scrub","--prune=all","jq"],["autoremove"]])
+        XCTAssertEqual(try BrewParser.cleanupCommands([formula],dependencies:false,cache:false),[])
+        XCTAssertThrowsError(try BrewParser.cleanupCommands([PackageItem(token:"--force",name:"bad",kind:.formula)],dependencies:true,cache:true))
+        let zap = try BrewParser.zapDeclarations(Data(#"{"casks":[{"artifacts":[{"zap":[{"trash":["~/Library/Preferences/example.plist"]}]}]}]}"#.utf8))
+        XCTAssertTrue(zap.contains("example.plist"))
+        XCTAssertThrowsError(try BrewParser.zapDeclarations(Data("{}".utf8)))
+    }
+    func testReadOnlyTimeout() async throws {
+        do {
+            _ = try await BrewRunner(path:"/bin/sleep").run(["10"],timeout:0.1)
+            XCTFail("Expected timeout")
+        } catch BrewError.timedOut { }
+        catch { XCTFail("Unexpected error: "+error.localizedDescription) }
+    }
     func testInventoryAndOutdated() throws {
         let json = """
         {"formulae":[{"full_name":"jq","name":"jq","installed":[{"version":"1.7","installed_on_request":true}],"versions":{"stable":"1.8"},"revision":1,"dependencies":["oniguruma"],"pinned":false},{"name":"oniguruma","installed":[{"version":"1","installed_on_request":false,"installed_as_dependency":true}]}],"casks":[{"token":"test","name":["Test App"],"installed":"1","version":"2","depends_on":{"formula":["jq"]}}]}

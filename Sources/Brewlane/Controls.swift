@@ -11,9 +11,16 @@ enum Metrics {
     static let icon: CGFloat = 15
 }
 extension Color {
-    static var laneBorder: Color { .primary.opacity(0.13) }
-    static var laneSurface: Color { .primary.opacity(0.035) }
-    static var laneSelected: Color { .primary.opacity(0.10) }
+    private static func adaptive(_ light: CGFloat,_ dark: CGFloat) -> Color {
+        Color(nsColor:NSColor(name:nil) { appearance in
+            NSColor(white:appearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua ? dark : light,alpha:1)
+        })
+    }
+    static var laneBackground: Color { adaptive(1,24.0/255) }
+    static var laneSidebar: Color { adaptive(247.0/255,32.0/255) }
+    static var laneBorder: Color { adaptive(222.0/255,56.0/255) }
+    static var laneSurface: Color { laneBackground }
+    static var laneSelected: Color { adaptive(234.0/255,52.0/255) }
 }
 struct LaneFrame: ViewModifier {
     var focused = false
@@ -24,11 +31,14 @@ struct LaneFrame: ViewModifier {
     }
 }
 struct LaneButtonStyle: ButtonStyle {
+    var fullWidth = false
     @Environment(\.isEnabled) private var enabled
+    init(fullWidth:Bool = false) { self.fullWidth=fullWidth }
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size:Metrics.font,weight:.medium))
             .foregroundStyle(Color.primary)
             .padding(.horizontal,10).frame(height:Metrics.control)
+            .frame(maxWidth:fullWidth ? .infinity : nil)
             .modifier(LaneFrame(selected:configuration.isPressed))
             .opacity(enabled ? 1 : 0.45)
             .contentShape(Rectangle())
@@ -61,16 +71,42 @@ struct LaneField: View {
 struct LaneMenu<Content: View>: View {
     let title: String
     var width: CGFloat? = nil
+    var fullWidth: Bool = false
     let content: () -> Content
-    init(title:String,width:CGFloat? = nil,@ViewBuilder content:@escaping () -> Content) { self.title=title; self.width=width; self.content=content }
+    @State private var expanded = false
+    @Environment(\.isEnabled) private var enabled
+    init(title:String,width:CGFloat? = nil,fullWidth:Bool = false,@ViewBuilder content:@escaping () -> Content) { self.title=title; self.width=width; self.fullWidth=fullWidth; self.content=content }
     var body: some View {
-        Menu(content:content) {
+        Button { expanded.toggle() } label: {
             HStack(spacing:Metrics.gap) {
                 Text(title).lineLimit(1)
+                Spacer(minLength:4)
                 Image(systemName:"chevron.down").font(.system(size:10,weight:.medium))
-            }.font(.system(size:Metrics.font)).padding(.horizontal,10).frame(height:Metrics.control)
-                .frame(width:width).modifier(LaneFrame())
-        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize(horizontal:width == nil,vertical:true)
+            }.font(.system(size:Metrics.font)).padding(.horizontal,10)
+                .frame(height:Metrics.control).frame(width:width)
+                .frame(maxWidth:fullWidth ? .infinity : nil)
+                .modifier(LaneFrame(selected:expanded))
+        }.buttonStyle(.plain).opacity(enabled ? 1 : 0.45)
+            .fixedSize(horizontal:width == nil && !fullWidth,vertical:true)
+            .accessibilityLabel(title).accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .popover(isPresented:$expanded,arrowEdge:.bottom) {
+                VStack(alignment:.leading,spacing:4) { content() }
+                    .buttonStyle(LaneMenuOptionStyle(dismiss:{expanded=false}))
+                    .padding(8).frame(minWidth:width ?? 160,maxWidth:360)
+                    .background(Color.laneBackground)
+            }
+    }
+}
+private struct LaneMenuOptionStyle: PrimitiveButtonStyle {
+    let dismiss: () -> Void
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.trigger(); dismiss() } label: {
+            configuration.label
+            .foregroundStyle(Color.primary)
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .padding(.horizontal,8).frame(minHeight:Metrics.control)
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 }
 struct LaneSegments: View {
@@ -130,7 +166,7 @@ struct LaneToggle: View {
             Button { value.toggle() } label: {
                 ZStack(alignment:value ? .trailing : .leading) {
                     Capsule().fill(value ? Color.primary.opacity(0.70) : Color.primary.opacity(0.12))
-                    Circle().fill(Color(nsColor:.windowBackgroundColor)).frame(width:14,height:14).padding(3)
+                    Circle().fill(Color.laneBackground).frame(width:14,height:14).padding(3)
                 }.frame(width:34,height:20).frame(height:Metrics.control)
             }.buttonStyle(.plain).accessibilityLabel(title).accessibilityValue(value ? "On" : "Off")
         }.frame(minHeight:Metrics.row)

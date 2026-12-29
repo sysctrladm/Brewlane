@@ -4,22 +4,27 @@ import BrewlaneCore
 
 @MainActor struct SettingsView: View {
     @ObservedObject var model: Model
-    @State private var section = "General"
+    private var section: String { model.settingsSection }
+    @State private var recording: ShortcutAction?
+    @State private var shortcutError = ""
     @State private var proxy = ""
     @State private var proxyMode = "System"
     @State private var showLogs = false
     @State private var clear = false
     @FocusState private var proxyFocus: Bool
-    let sections = [("General","gearshape"),("Appearance","circle.lefthalf.filled"),("Updates","arrow.down.circle"),("Homebrew","shippingbox"),("Shortcuts","keyboard"),("Diagnostics","waveform.path")]
+    let sections = [("General","gearshape"),("Appearance","circle.lefthalf.filled"),("Homebrew","shippingbox"),("Shortcuts","keyboard"),("Diagnostics","waveform.path"),("About","info.circle")]
     var body: some View {
-        HStack(spacing:0) {
+        VStack(spacing:0) {
+            HStack { Text("Settings").font(.system(size:18,weight:.semibold)); Spacer() }.padding(Metrics.margin)
+            Divider()
+            HStack(spacing:0) {
             VStack(alignment:.leading,spacing:4) {
                 ForEach(sections.indices,id:\.self) { index in
                     let entry = sections[index]
-                    LaneNavRow(title:entry.0,symbol:entry.1,selected:section == entry.0) { section = entry.0 }
+                    LaneNavRow(title:entry.0,symbol:entry.1,selected:section == entry.0) { AppController.current?.cancelShortcutCapture(); recording=nil; model.settingsSection = entry.0 }
                 }
                 Spacer()
-            }.padding(Metrics.margin).frame(width:166).background(Color.laneSurface)
+            }.padding(Metrics.margin).frame(width:166).background(Color.laneSidebar)
             Divider()
             VStack(alignment:.leading,spacing:0) {
                 Text(section).font(.system(size:18,weight:.semibold)).padding(Metrics.margin)
@@ -39,16 +44,12 @@ import BrewlaneCore
                                 Divider()
                                 LaneToggle(title:"Hide dependencies in Installed",value:$model.hideDependencies)
                             }
-                        case "Appearance":
-                            LaneSection(title:"") {
-                                setting("Appearance") { LaneMenu(title:model.appearance,width:150) { ForEach(["System","Light","Dark"],id:\.self) { value in Button(value) { model.appearance = value } } } }
-                            }
-                        case "Updates":
-                            LaneSection(title:"Application updates") {
+                            LaneSection(title:"Software Update") {
                                 LaneToggle(title:"Automatically check for updates",value:$model.autoApp)
                                 Divider()
                                 setting("Current version") { Text(Model.version).foregroundStyle(.secondary) }
-                                Button("Check for Updates") { AppController.current?.openMain(); Task { await model.checkApp(manual:true) } }
+                                Text(model.appUpdateStatus).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                                Button("Check for Updates") { Task { await model.checkApp(manual:true) } }.disabled(model.checkingApp)
                             }
                             LaneSection(title:"Package updates") {
                                 setting("Check every") {
@@ -62,6 +63,10 @@ import BrewlaneCore
                                 LaneToggle(title:"Package update notifications",value:$model.notifications)
                                 Divider()
                                 LaneToggle(title:"Include auto-updating casks",value:$model.greedy)
+                            }
+                        case "Appearance":
+                            LaneSection(title:"") {
+                                setting("Appearance") { LaneMenu(title:model.appearance,width:150) { ForEach(["System","Light","Dark"],id:\.self) { value in Button(value) { model.appearance = value } } } }
                             }
                         case "Homebrew":
                             LaneSection(title:"Installation") {
@@ -94,19 +99,31 @@ import BrewlaneCore
                             }
                         case "Shortcuts":
                             LaneSection(title:"") {
-                                setting("Search packages") { Text("⌘ F") }
-                                Divider(); setting("Refresh") { Text("⌘ R") }
-                                Divider(); setting("Settings") { Text("⌘ ,") }
-                                Divider(); setting("Close window") { Text("⌘ W") }
-                                Divider(); setting("Quit") { Text("⌘ Q") }
+                                ForEach(ShortcutAction.allCases) { action in
+                                    setting(action.title) {
+                                        Button(recording == action ? "Press keys…" : model.shortcut(action).title) {
+                                            shortcutError = ""; recording = action
+                                            AppController.current?.captureShortcut { value in
+                                                recording = nil
+                                                if let value { shortcutError = model.setShortcut(action,value) ?? "" }
+                                            }
+                                        }.buttonStyle(LaneButtonStyle(fullWidth:true)).frame(width:110)
+                                        LaneIcon(symbol:"arrow.counterclockwise",help:"Reset "+action.title) { AppController.current?.cancelShortcutCapture(); recording=nil; shortcutError = model.setShortcut(action,action.standard) ?? "" }
+                                    }
+                                    if action != .quit { Divider() }
+                                }
                             }
+                            if !shortcutError.isEmpty { Text(shortcutError).foregroundStyle(.red) }
+                            HStack { Spacer(); Button("Reset to Defaults") { AppController.current?.cancelShortcutCapture(); recording=nil; model.resetShortcuts(); shortcutError="" } }
+                        case "About":
+                            AboutView().frame(maxWidth:.infinity)
                         default:
                             LaneSection(title:"Logging") {
                                 LaneToggle(title:"Diagnostic logging",value:$model.logging)
                                 Divider()
                                 setting("Keep logs for") {
-                                    LaneMenu(title:"\(model.retention) days",width:150) {
-                                        ForEach([1,3,7,14,30],id:\.self) { value in Button("\(value) days") { model.retention=value } }
+                                    LaneMenu(title:"\(model.retention) "+(model.retention == 1 ? "day" : "days"),width:150) {
+                                        ForEach([1,3,7,14,30],id:\.self) { value in Button("\(value) "+(value == 1 ? "day" : "days")) { model.retention=value } }
                                     }
                                 }
                             }
@@ -114,7 +131,7 @@ import BrewlaneCore
                                 HStack(spacing:Metrics.gap) {
                                     Button("View Logs") { showLogs=true }
                                     Button("Copy Logs") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(model.logText(),forType:.string) }
-                                }
+                                }.buttonStyle(LaneButtonStyle(fullWidth:true))
                                 HStack(spacing:Metrics.gap) {
                                     Button("Export Report") {
                                         let p = NSSavePanel(); p.nameFieldStringValue="Brewlane-Diagnostics.txt"
@@ -124,14 +141,21 @@ import BrewlaneCore
                                         }
                                     }
                                     Button("Clear Logs") { clear=true }
-                                }
+                                }.buttonStyle(LaneButtonStyle(fullWidth:true))
                             }
                         }
                     }.padding(Metrics.margin)
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
-        }.font(.system(size:Metrics.font)).tint(.primary).buttonStyle(LaneButtonStyle())
-        .onAppear { section="General"; proxy=model.proxy == "System" ? "" : model.proxy; proxyMode=model.proxy == "System" ? "System" : model.proxy.isEmpty ? "Inherited" : "Custom" }
+            }
+            Divider()
+            HStack { Spacer(); Button("OK") { AppController.current?.closeSettings() }.buttonStyle(LaneButtonStyle(fullWidth:true)).frame(width:100) }
+                .padding(Metrics.margin)
+        }.background(Color.laneBackground).font(.system(size:Metrics.font)).tint(.primary).buttonStyle(LaneButtonStyle())
+        .onAppear { proxy=model.proxy == "System" ? "" : model.proxy; proxyMode=model.proxy == "System" ? "System" : model.proxy.isEmpty ? "Inherited" : "Custom" }
+        .onExitCommand { AppController.current?.closeSettings() }
+        .onDisappear { AppController.current?.cancelShortcutCapture() }
+        .onChange(of:model.settingsSection) { _,_ in AppController.current?.cancelShortcutCapture(); recording=nil }
         .onChange(of:model.appearance) { _,_ in model.saveSettings() }
         .onChange(of:model.menuBar) { _,_ in model.saveSettings() }
         .onChange(of:model.startupPage) { _,_ in model.saveSettings() }
@@ -142,6 +166,8 @@ import BrewlaneCore
         .onChange(of:model.greedy) { _,_ in model.saveSettings() }
         .onChange(of:model.logging) { _,_ in model.saveSettings() }
         .onChange(of:model.retention) { _,_ in model.saveSettings() }
+        .background(Color.laneBackground)
+        .alert("Brewlane",isPresented:Binding(get:{model.settingsOpen && model.error != nil},set:{if !$0 { model.error=nil }})) { Button("OK",role:.cancel) { model.error=nil } } message:{ Text(model.error ?? "") }
         .confirmationDialog("Clear all diagnostic logs?",isPresented:$clear) { Button("Clear Logs",role:.destructive){model.clearLogs()} }
         .sheet(isPresented:$showLogs) {
             VStack(alignment:.leading) {

@@ -1,7 +1,9 @@
-# Brewlane v0.1.0
+# Brewlane v0.1.2
 
-Build repair: fixed the argument order in both universal binary verification commands. The application version and functionality are unchanged.
+- Refined the existing monochrome workspace with explicit white and matching dark backgrounds, aligned controls and compact operation results.
+- Package details load automatically; Settings opens centered and without traffic lights, with About, an OK button, and editable keyboard shortcuts.
+- Software update status appears in General; automatic checking starts at launch.
+- Uninstall supports Homebrew dry-run review, cask zap, and separately confirmed cache and unused-dependency cleanup.
+- Improved read-only command timeouts, incremental output reading, search result handling, cube symbol proportions and the full branded DMG installer.
 
-Initial native Homebrew manager, with Installed, Updates, Discover, Services, Taps, Maintenance and History. Includes package inspector, queue, notes, diagnostics, Brewfile import/export, menu bar, appearance-aware branding and GitHub Releases checks.
-
-GitHub Actions is the build and release environment. The source delivery is not a precompiled or notarized application.
+GitHub Actions remains the universal macOS build and release environment. This source patch is not a precompiled or notarized application.
