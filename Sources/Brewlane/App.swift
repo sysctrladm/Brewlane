@@ -33,7 +33,6 @@ struct PackageMark: View {
 }
 @MainActor struct MainView: View {
     @ObservedObject var model: Model
-    @Environment(\.colorScheme) private var scheme
     @State private var selected = Set<String>()
     @State private var filter = "All"
     @State private var search = ""
@@ -113,9 +112,7 @@ struct PackageMark: View {
             .buttonStyle(LaneButtonStyle())
             .onAppear {
                 AppController.current?.markRendered()
-                DispatchQueue.main.async { AppController.current?.syncIcon(dark:scheme == .dark) }
             }
-            .onChange(of:scheme) { _,value in DispatchQueue.main.async { AppController.current?.syncIcon(dark:value == .dark) } }
             .onReceive(NotificationCenter.default.publisher(for:.brewRefresh)) { _ in refresh() }
             .onReceive(NotificationCenter.default.publisher(for:.brewSearch)) { _ in if !isPackages { model.page = .installed }; searchFocus = true }
     }
@@ -257,7 +254,7 @@ struct PackageMark: View {
                                 ForEach(items) { p in
                                     Button { select(p); listFocus = true } label: {
                                         HStack(spacing:Metrics.gap) {
-                                            Image(systemName:p.kind == .formula ? "shippingbox" : "app").font(.system(size:Metrics.icon)).foregroundStyle(.secondary)
+                                            Image(systemName:p.kind == .formula ? "shippingbox" : "macwindow").font(.system(size:Metrics.icon)).foregroundStyle(.secondary)
                                             Text(p.name).lineLimit(1)
                                             if p.pinned { Image(systemName:"pin.fill").font(.caption).foregroundStyle(.secondary) }
                                             if p.deprecated { Image(systemName:"exclamationmark.triangle").foregroundStyle(.secondary) }
@@ -316,23 +313,59 @@ struct PackageMark: View {
             anchor = p.id
         } else { selected = [p.id]; anchor = p.id }
     }
-    @ViewBuilder func packageActions(_ p: PackageItem) -> some View {
-        if p.installed.isEmpty { Button("Install") { model.propose("install",[p]) }.disabled(model.busy) }
-        else {
-            if p.outdated && !p.pinned { Button("Upgrade") { model.propose("upgrade",[p]) }.disabled(model.busy) }
-            Button("Reinstall") { model.propose("reinstall",[p]) }.disabled(model.busy)
+    private func primaryAction(_ p: PackageItem) -> String {
+        p.installed.isEmpty ? "install" : p.outdated && !p.pinned ? "upgrade" : "reinstall"
+    }
+
+    private func copyBrewCommand(_ p: PackageItem) {
+        guard BrewParser.validName(p.token) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("brew "+(p.installed.isEmpty ? "install" : "info")+" "+p.kind.flag+" "+p.token,forType:.string)
+    }
+
+    private func installedLocation(_ p: PackageItem) -> URL? {
+        guard !p.installed.isEmpty,
+              let location = model.detail[p.id]?.components(separatedBy:"\n").first,
+              location.hasPrefix("/"), FileManager.default.fileExists(atPath:location) else { return nil }
+        return URL(fileURLWithPath:location)
+    }
+
+    // Context menus retain their complete set of actions; the inspector already
+    // exposes the homepage and primary action, so those are not repeated there.
+    @ViewBuilder func packageActions(_ p: PackageItem, inspector: Bool = false) -> some View {
+        if p.installed.isEmpty {
+            if !inspector { Button("Install") { model.propose("install",[p]) }.disabled(model.busy) }
+        } else {
+            if p.outdated && !p.pinned && !inspector { Button("Upgrade") { model.propose("upgrade",[p]) }.disabled(model.busy) }
+            if !inspector || primaryAction(p) != "reinstall" {
+                Button("Reinstall") { model.propose("reinstall",[p]) }.disabled(model.busy)
+            }
             if p.kind == .formula { Button(p.pinned ? "Unpin Version" : "Pin Version") { model.propose(p.pinned ? "unpin" : "pin",[p]) }.disabled(model.busy) }
         }
-        Divider()
-        Button("Copy Brew Command") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString("brew "+(p.installed.isEmpty ? "install" : "info")+" "+p.kind.flag+" "+p.token,forType:.string) }
-        if let url = URL(string:p.homepage), ["https","http"].contains(url.scheme ?? "") { Button("Open Homepage") { NSWorkspace.shared.open(url) } }
-        if let location = model.detail[p.id]?.components(separatedBy:"\n").first { Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:location)]) } }
+        if !inspector || (!p.installed.isEmpty && (primaryAction(p) != "reinstall" || p.kind == .formula)) { Divider() }
+        Button("Copy Brew Command") { copyBrewCommand(p) }
+        if !inspector, let url = URL(string:p.homepage), ["https","http"].contains(url.scheme ?? "") { Button("Open Homepage") { NSWorkspace.shared.open(url) } }
+        if let location = installedLocation(p) { Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([location]) } }
         if !p.installed.isEmpty { Divider(); Button("Uninstall",role:.destructive) { model.propose("uninstall",[p]) }.disabled(model.busy) }
+    }
+
+    @ViewBuilder private func inspectorActions(_ p: PackageItem) -> some View {
+        Button(primaryAction(p).capitalized) { model.propose(primaryAction(p),[p]) }
+            .buttonStyle(LaneButtonStyle(fullWidth:true)).disabled(model.busy)
+        if p.installed.isEmpty {
+            Button("Copy Brew Command") { copyBrewCommand(p) }
+                .buttonStyle(LaneButtonStyle(fullWidth:true))
+        } else {
+            LaneMenu(title:"More Actions",fullWidth:true) { packageActions(p,inspector:true) }.disabled(model.busy)
+        }
+        if p.kind == .formula && !p.installed.isEmpty {
+            Button("Security Findings") { Task { await model.report(["vulns","--json",p.token],title:"Security findings") } }.buttonStyle(LaneButtonStyle(fullWidth:true)).disabled(model.busy)
+        }
     }
     func inspector(_ p: PackageItem) -> some View {
         ScrollView {
             VStack(alignment:.leading,spacing:Metrics.gap) {
-                Image(systemName:p.kind == .formula ? "shippingbox" : "app").font(.system(size:36)).foregroundStyle(.secondary)
+                Image(systemName:p.kind == .formula ? "shippingbox" : "macwindow").font(.system(size:36)).foregroundStyle(.secondary)
                 Text(p.name).font(.title2.bold()).textSelection(.enabled)
                 Text(p.summary.isEmpty ? p.kind.label : p.summary).font(.callout).foregroundStyle(.secondary)
                 Divider()
@@ -353,13 +386,7 @@ struct PackageMark: View {
                 if p.deprecated { Label("Deprecated or disabled",systemImage:"exclamationmark.triangle").foregroundStyle(.secondary) }
                 if let url = URL(string:p.homepage), ["http","https"].contains(url.scheme ?? "") { Button("Homepage") { NSWorkspace.shared.open(url) }.buttonStyle(LaneButtonStyle(fullWidth:true)) }
                 Divider()
-                Button(p.installed.isEmpty ? "Install" : p.outdated && !p.pinned ? "Upgrade" : "Reinstall") { model.propose(p.installed.isEmpty ? "install" : p.outdated && !p.pinned ? "upgrade" : "reinstall",[p]) }.buttonStyle(LaneButtonStyle(fullWidth:true)).disabled(model.busy)
-                LaneMenu(title:"More Actions",fullWidth:true) { packageActions(p) }.disabled(model.busy)
-                if p.kind == .formula && !p.installed.isEmpty {
-                    Button("Security Findings") { Task { await model.report(["vulns","--json",p.token],title:"Security findings") } }.buttonStyle(LaneButtonStyle(fullWidth:true)).disabled(model.busy)
-                }
-                Text("Notes").font(.caption).foregroundStyle(.secondary)
-                TextEditor(text:Binding(get:{model.note(p)},set:{model.note(p,$0)})).font(.system(size:Metrics.font)).scrollContentBackground(.hidden).padding(6).frame(minHeight:62).modifier(LaneFrame())
+                inspectorActions(p)
             }.padding(Metrics.margin)
         }.id(p.id)
     }
@@ -478,7 +505,7 @@ struct PackageMark: View {
                 Text("No files are removed until you review and confirm Homebrew’s preview.").foregroundStyle(.secondary)
                 HStack {
                     Spacer(); Button("Cancel") { model.plan=nil }.keyboardShortcut(.cancelAction)
-                    Button("Review") { model.plan=nil; Task { await model.prepareUninstall(plan.uninstallItems,zap:zap,dependencies:dependencies,cache:cache) } }
+                    Button("Review") { model.plan=nil; Task { await model.prepareUninstall(plan.uninstallItems,zap:zap,dependencies:dependencies,cache:cache) } }.disabled(model.busy)
                 }
             } else {
                 ScrollView { Text(plan.message.isEmpty ? "No items reported by Homebrew." : plan.message).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading) }.frame(minHeight:70,maxHeight:260)

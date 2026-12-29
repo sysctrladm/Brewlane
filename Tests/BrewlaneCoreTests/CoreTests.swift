@@ -70,6 +70,30 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(merged.first{$0.token=="other"}?.installed,"2, 3")
         XCTAssertThrowsError(try BrewParser.listedInventory("malformed",kind:.formula))
     }
+    func testCatalogReconciliation() {
+        let original = PackageItem(token:"tool",name:"tool",kind:.formula)
+        var installed = PackageItem(token:"vendor/repo/tool",name:"tool",kind:.formula)
+        installed.installed = "1"; installed.outdated = true; installed.pinned = true
+        let result = BrewParser.reconcileCatalog([original,installed],installed:[installed])
+        XCTAssertEqual(result,[installed])
+        let removed = BrewParser.reconcileCatalog(result,installed:[])
+        XCTAssertEqual(removed.first?.installed,"")
+        XCTAssertEqual(removed.first?.outdated,false)
+        XCTAssertEqual(removed.first?.pinned,false)
+        let other = PackageItem(token:"other/repo/tool",name:"tool",kind:.formula)
+        XCTAssertEqual(BrewParser.reconcileCatalog([original],installed:[installed,other]),[original])
+        XCTAssertEqual(BrewParser.reconcileCatalog([PackageItem(token:"tool",name:"tool",kind:.cask)],installed:[installed]).first?.installed,"")
+    }
+    func testOutdatedUnqualifiedTapName() throws {
+        var items = [PackageItem(token:"vendor/repo/tool",name:"tool",kind:.formula)]
+        let data = Data(#"{"formulae":[{"name":"tool","current_version":"2"}],"casks":[]}"#.utf8)
+        try BrewParser.applyOutdated(data,to:&items)
+        XCTAssertTrue(items[0].outdated)
+        XCTAssertEqual(items[0].available,"2")
+        items.append(PackageItem(token:"other/repo/tool",name:"tool",kind:.formula))
+        try BrewParser.applyOutdated(data,to:&items)
+        XCTAssertFalse(items.contains(where: \.outdated))
+    }
     func testRealHomebrewInventoryWhenEnabled() async throws {
         guard ProcessInfo.processInfo.environment["BREWLANE_INTEGRATION"] == "1" else { throw XCTSkip("Read-only Homebrew integration is opt-in.") }
         guard let path = BrewRunner.detected().first else { return XCTFail("No Homebrew on runner") }

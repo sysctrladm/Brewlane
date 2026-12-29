@@ -24,13 +24,13 @@ import Darwin
     private var shortcutItems: [ShortcutAction:NSMenuItem] = [:]
     private var statusItem: NSStatusItem?
     private var observers = Set<AnyCancellable>()
-    private var iconDark: Bool?
     private let smoke = ProcessInfo.processInfo.arguments.contains("--launch-smoke-test")
     private var launched = false
     private var rendered = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.applyAppearance()
+        model.applyDockIcon()
         installMenus()
         openMain()
         syncStatusItem()
@@ -38,10 +38,13 @@ import Darwin
             DispatchQueue.main.async { self?.syncStatusItem() }
         }.store(in:&observers)
         model.$appearance.removeDuplicates().sink { [weak self] _ in
-            DispatchQueue.main.async { self?.model.applyAppearance(); self?.syncIcon() }
+            DispatchQueue.main.async { self?.model.applyAppearance() }
         }.store(in:&observers)
         model.$shortcuts.sink { [weak self] _ in
             DispatchQueue.main.async { self?.syncShortcuts() }
+        }.store(in:&observers)
+        model.$updateStatusKnown.removeDuplicates().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.syncStatusItem() }
         }.store(in:&observers)
         model.$inventory.sink { [weak self] _ in
             DispatchQueue.main.async { self?.syncStatusItem() }
@@ -68,19 +71,12 @@ import Darwin
     }
     func applicationDidBecomeActive(_ notification: Notification) {
         guard launched, !smoke, !model.settingsOpen else { return }
-        syncIcon()
         Task { await model.activated() }
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         openMain(); return true
     }
     func markRendered() { rendered = true }
-    func syncIcon(dark: Bool? = nil) {
-        let value = dark ?? (NSApp.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua)
-        guard iconDark != value else { return }
-        iconDark = value
-        model.applyDockIcon(dark:value)
-    }
     private func window<V: View>(_ title: String, size: NSSize, resizable: Bool, view: V) -> NSWindow {
         let style: NSWindow.StyleMask = resizable ? [.titled,.closable,.miniaturizable,.resizable] : [.titled,.closable]
         let w = NSWindow(contentRect:NSRect(origin:.zero,size:size),styleMask:style,backing:.buffered,defer:false)
@@ -210,7 +206,7 @@ import Darwin
             statusItem?.button?.image = image
         }
         let menu = NSMenu()
-        let summary = NSMenuItem(title:"\(model.updates.count) package updates available",action:nil,keyEquivalent:"")
+        let summary = NSMenuItem(title:model.updateStatusKnown ? "\(model.updates.count) package updates available" : "Update status not verified",action:nil,keyEquivalent:"")
         menu.addItem(summary)
         for i in [item("Open Brewlane",#selector(openMain)),item("Check for Updates",#selector(packageUpdates)),item("Review Updates…",#selector(reviewUpdates)),.separator(),item("Settings…",#selector(openSettings)),NSMenuItem(title:"Quit Brewlane",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"")] { menu.addItem(i) }
         statusItem?.menu = menu

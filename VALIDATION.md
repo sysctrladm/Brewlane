@@ -1,4 +1,12 @@
-# Validation — Brewlane 0.1.2
+# Validation — Brewlane 0.1.6
+
+## v0.1.6
+
+- Incremental baseline recovered from v0.1.2 refinement and its build fix, plus the exact saved v0.1.4 patch.
+- Reviewed AppKit lifecycle, SwiftUI controls and menus, package parser, subprocess execution, asynchronous work, settings, shortcuts, update notifications, mutation/cleanup previews, build and release workflow. Existing destructive-operation previews and native packaging safeguards retained.
+- Existing notes storage and icon assets are unchanged. See release notes for the specific audit corrections.
+- Added unit cases for catalog reconciliation and qualified outdated matching; native XCTest and Homebrew integration remain CI-only.
+- Local static checks and fresh baseline patch application are performed; no native Swift compiler or macOS runtime is available in this workspace. Native UI/Dock appearance, XCTest, launch, real Homebrew mutations and DMG rendering are unverified locally.
 
 ## v0.1.2 refinement
 
@@ -57,7 +65,7 @@ The workflow runs XCTest, including a read-only Homebrew inventory parser integr
 ## Known limitations
 
 - No real GUI screenshot is included because no native GUI was available.
-- macOS Finder and the unlaunched application use the static bundle icon. About and the running Dock icon use appearance-aware variants. Finder window positioning/opening is controlled by Finder; the old v0.1.0 DMG specified a 600×270 layout (v0.1.2 uses 600×306) but cannot guarantee exact physical screen centering.
+- macOS Finder and the unlaunched application use the static bundle icon. About uses appearance-aware variants; the running Dock icon is fixed to the black variant in v0.1.6. Finder window positioning/opening is controlled by Finder; the old v0.1.0 DMG specified a 600×270 layout (v0.1.2 uses 600×306) but cannot guarantee exact physical screen centering.
 - Homebrew commands requiring an interactive terminal or privileges are not automated. No credentials are stored by Brewlane. It does not support managing root-owned services.
 - Security reports are provided as Homebrew's output, with an explicit coverage caveat; a fully empty or clean report is not a security guarantee. Reverse dependencies are based on inventory metadata, and Homebrew itself enforces removal constraints.
 - Package details and disk sizes are loaded on demand. Maintenance shows cache size and Homebrew dry-run output rather than a separate calculated storage breakdown. The fixed Settings shortcuts list documents native key bindings; shortcuts are not custom-remappable.

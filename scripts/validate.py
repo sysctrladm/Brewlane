@@ -41,4 +41,15 @@ assert not any(line.startswith('lipo -verify_arch') for script in (build, packag
 assert 'ir.rootprompt.brewlane' in build
 assert 'codesign --verify --strict' in build
 assert '10#${version##*.} % 2 == 0' in build
+app = (root / 'Sources/Brewlane/App.swift').read_text()
+model = (root / 'Sources/Brewlane/Model.swift').read_text()
+launcher = (root / 'Sources/Brewlane/Launcher.swift').read_text()
+assert app.count('? "shippingbox" : "macwindow"') == 2
+assert 'Text("Notes")' not in app and 'model.note(' not in app
+assert 'notes = read("notes.json"' in model
+assert 'forResource:"IconLight",withExtension:"png"' in model
+assert 'syncIcon(' not in launcher and 'syncIcon(' not in app
+assert 'model.applyDockIcon()' in launcher
+assert 'packageActions(p,inspector:true)' in app and 'Button("Copy Brew Command")' in app
+assert f'?? "{version}"' in model
 print('PASS: version, shell syntax, Python syntax, icon variants and release safeguards')

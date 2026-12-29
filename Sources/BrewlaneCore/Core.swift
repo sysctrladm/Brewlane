@@ -107,16 +107,43 @@ public enum BrewParser {
         }
         return items.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
+    private static func shortToken(_ token: String) -> String {
+        token.split(separator:"/").last.map(String.init) ?? token
+    }
+
+    // Exact identity wins. An unqualified catalog token may refer to a tapped
+    // installation only when there is exactly one matching package of its kind.
+    public static func reconcileCatalog(_ catalog: [PackageItem], installed: [PackageItem]) -> [PackageItem] {
+        let exact = Dictionary(installed.map { ($0.id,$0) },uniquingKeysWith:{ first,_ in first })
+        let short = Dictionary(grouping:installed) { $0.kind.rawValue + ":" + shortToken($0.token) }
+        var seen = Set<String>()
+        return catalog.compactMap { original in
+            let candidates = original.token.contains("/") ? [] : short[original.id] ?? []
+            var item = exact[original.id] ?? (candidates.count == 1 ? candidates.first : nil) ?? original
+            if exact[item.id] == nil {
+                item.installed = ""; item.outdated = false; item.pinned = false; item.dependency = false
+            }
+            return seen.insert(item.id).inserted ? item : nil
+        }
+    }
+
     public static func applyOutdated(_ data: Data, to items: inout [PackageItem]) throws {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let f = root["formulae"] as? [[String: Any]], let c = root["casks"] as? [[String: Any]] else { throw BrewError.malformed }
+        let shortCounts = Dictionary(grouping:items) { $0.kind.rawValue + ":" + shortToken($0.token) }.mapValues { $0.count }
         for i in items.indices {
             let p = items[i]
             let rows = p.kind == .formula ? f : c
             let row = rows.first { r in
                 let full = string(r["full_name"]).isEmpty ? string(r["full_token"]) : string(r["full_name"])
                 let name = string(r["name"]).isEmpty ? string(r["token"]) : string(r["name"])
-                return full.isEmpty ? name == p.token : full == p.token
+                return (full.isEmpty ? name : full) == p.token
+            } ?? rows.first { r in
+                let full = string(r["full_name"]).isEmpty ? string(r["full_token"]) : string(r["full_name"])
+                let name = string(r["name"]).isEmpty ? string(r["token"]) : string(r["name"])
+                let token = full.isEmpty ? name : full
+                return !token.contains("/") && token == shortToken(p.token)
+                    && shortCounts[p.kind.rawValue + ":" + token] == 1
             }
             items[i].outdated = row != nil
             if let row, let version = row["current_version"] as? String { items[i].available = version }

@@ -29,7 +29,7 @@ Brewlane brings package management, updates, services and maintenance into a sin
 | Taps | Add and remove trusted repositories |
 | Maintenance | Dry-run cleanup, unused dependencies, Homebrew Doctor and supported formula vulnerability findings |
 | Backup | Brewfile import and export |
-| Workspace | Package notes, operation history, diagnostics, optional menu bar, System/Light/Dark |
+| Workspace | Operation history, diagnostics, optional menu bar, System/Light/Dark |
 
 ## Install
 
@@ -46,7 +46,7 @@ Create an empty GitHub repository named `sysctrladm/brewlane`, without initializ
 ```sh
 git init -b main
 git add .
-git commit -m "Brewlane v0.1.4"
+git commit -m "Brewlane v0.1.6"
 git remote add origin https://github.com/sysctrladm/brewlane.git
 git push -u origin main
 ```
