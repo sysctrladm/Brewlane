@@ -1,0 +1,170 @@
+import Foundation
+
+public enum Kind: String, Codable, CaseIterable, Sendable {
+    case formula, cask
+    public var label: String { self == .formula ? "Formula" : "Cask" }
+    public var flag: String { "--" + rawValue }
+}
+public struct PackageItem: Codable, Identifiable, Hashable, Sendable {
+    public var id: String { kind.rawValue + ":" + token }
+    public var token: String
+    public var name: String
+    public var kind: Kind
+    public var installed: String = ""
+    public var available: String = ""
+    public var summary: String = ""
+    public var homepage: String = ""
+    public var tap: String = ""
+    public var dependencies: [String] = []
+    public var caveats: String = ""
+    public var pinned = false
+    public var dependency = false
+    public var deprecated = false
+    public var outdated = false
+    public init(token: String, name: String, kind: Kind) {
+        self.token = token; self.name = name; self.kind = kind
+    }
+}
+public enum BrewError: LocalizedError {
+    case invalidName, missing, malformed, failed(Int32, String)
+    public var errorDescription: String? {
+        switch self {
+        case .invalidName: return "Invalid package or tap name."
+        case .missing: return "Homebrew was not found. Choose an existing brew executable in Settings."
+        case .malformed: return "Homebrew returned unexpected data."
+        case .failed(let code, let output): return "Homebrew exited with status \(code).\n" + String(output.suffix(6000))
+        }
+    }
+}
+public enum BrewParser {
+    static func string(_ value: Any?) -> String { value as? String ?? "" }
+    static func strings(_ value: Any?) -> [String] { value as? [String] ?? [] }
+    public static func inventory(_ data: Data) throws -> [PackageItem] {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let formulae = root["formulae"] as? [[String: Any]],
+              let casks = root["casks"] as? [[String: Any]] else { throw BrewError.malformed }
+        var items: [PackageItem] = []
+        for (kind, rows) in [(Kind.formula, formulae), (.cask, casks)] {
+            for row in rows {
+                let key = kind == .formula ? "full_name" : "full_token"
+                let short = string(row[kind == .formula ? "name" : "token"])
+                let token = string(row[key]).isEmpty ? short : string(row[key])
+                guard validName(token) else { continue }
+                var p = PackageItem(token: token, name: kind == .cask ? (strings(row["name"]).first ?? short) : short, kind: kind)
+                if kind == .formula {
+                    let versions = row["installed"] as? [[String: Any]] ?? []
+                    p.installed = versions.map { string($0["version"]) }.filter { !$0.isEmpty }.joined(separator: ", ")
+                    p.dependency = !versions.isEmpty && versions.allSatisfy { ($0["installed_on_request"] as? Bool) == false && ($0["installed_as_dependency"] as? Bool) == true }
+                    p.available = string((row["versions"] as? [String: Any])?["stable"])
+                    let revision = row["revision"] as? Int ?? 0
+                    if revision > 0 && !p.available.isEmpty { p.available += "_\(revision)" }
+                    p.dependencies = strings(row["dependencies"])
+                } else {
+                    p.installed = string(row["installed"])
+                    if p.installed.isEmpty { p.installed = strings(row["installed"]).joined(separator: ", ") }
+                    p.available = string(row["version"])
+                    if let deps = row["depends_on"] as? [String: Any] { p.dependencies = strings(deps["formula"]) + strings(deps["cask"]) }
+                }
+                p.summary = string(row["desc"]); p.homepage = string(row["homepage"]); p.tap = string(row["tap"])
+                p.caveats = string(row["caveats"]); p.pinned = row["pinned"] as? Bool ?? false
+                p.deprecated = (row["deprecated"] as? Bool ?? false) || (row["disabled"] as? Bool ?? false)
+                p.outdated = row["outdated"] as? Bool ?? false
+                items.append(p)
+            }
+        }
+        return items.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+    public static func applyOutdated(_ data: Data, to items: inout [PackageItem]) throws {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let f = root["formulae"] as? [[String: Any]], let c = root["casks"] as? [[String: Any]] else { throw BrewError.malformed }
+        for i in items.indices {
+            let p = items[i]
+            let rows = p.kind == .formula ? f : c
+            let row = rows.first { r in
+                let full = string(r["full_name"]).isEmpty ? string(r["full_token"]) : string(r["full_name"])
+                let name = string(r["name"]).isEmpty ? string(r["token"]) : string(r["name"])
+                return full.isEmpty ? name == p.token : full == p.token
+            }
+            items[i].outdated = row != nil
+            if let row, let version = row["current_version"] as? String { items[i].available = version }
+        }
+    }
+    public static func validName(_ name: String) -> Bool {
+        name.range(of: #"\A[A-Za-z0-9][A-Za-z0-9+_.@-]*(/[A-Za-z0-9][A-Za-z0-9+_.@-]*){0,2}\z"#, options: .regularExpression) != nil
+    }
+    public static func validTap(_ name: String) -> Bool { validName(name) && name.split(separator: "/").count == 2 }
+    public static func newer(_ remote: String, than local: String) -> Bool {
+        func parse(_ value: String) -> [Int]? {
+            let s = value.hasPrefix("v") ? String(value.dropFirst()) : value
+            let parts = s.split(separator: ".", omittingEmptySubsequences: false)
+            guard parts.count == 3, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }) else { return nil }
+            let n = parts.compactMap { Int($0) }; return n.count == 3 ? n : nil
+        }
+        guard let a = parse(remote), let b = parse(local) else { return false }
+        return b.lexicographicallyPrecedes(a)
+    }
+    public static func packageCommand(_ action: String, _ item: PackageItem) throws -> [String] {
+        guard validName(item.token), ["install","upgrade","reinstall","uninstall","pin","unpin"].contains(action),
+              !(["pin","unpin"].contains(action) && item.kind == .cask) else { throw BrewError.invalidName }
+        return ["pin","unpin"].contains(action) ? [action,item.token] : [action,item.kind.flag,item.token]
+    }
+}
+public struct CommandResult: Sendable {
+    public var status: Int32
+    public var stdout: String
+    public var stderr: String
+    public var data: Data { Data(stdout.utf8) }
+}
+public struct BrewRunner: Sendable {
+    public var path: String
+    public var proxy: String
+    public init(path: String, proxy: String = "") { self.path = path; self.proxy = proxy }
+    public static func detected() -> [String] {
+        #if arch(arm64)
+        let paths = ["/opt/homebrew/bin/brew","/usr/local/bin/brew"]
+        #else
+        let paths = ["/usr/local/bin/brew","/opt/homebrew/bin/brew"]
+        #endif
+        return paths.filter { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+    public func run(_ arguments: [String], allowed: Set<Int32> = [0], onOutput: (@Sendable (String) -> Void)? = nil) async throws -> CommandResult {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    guard self.path.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: self.path) else { throw BrewError.missing }
+                    let fm = FileManager.default
+                    let directory = fm.temporaryDirectory.appendingPathComponent("brewlane-" + UUID().uuidString)
+                    try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+                    defer { try? fm.removeItem(at: directory) }
+                    let out = directory.appendingPathComponent("stdout"), err = directory.appendingPathComponent("stderr")
+                    fm.createFile(atPath: out.path, contents: nil); fm.createFile(atPath: err.path, contents: nil)
+                    let oh = try FileHandle(forWritingTo: out), eh = try FileHandle(forWritingTo: err)
+                    defer { try? oh.close(); try? eh.close() }
+                    let process = Process()
+                    process.executableURL = URL(fileURLWithPath: self.path)
+                    process.arguments = arguments
+                    var env = ProcessInfo.processInfo.environment
+                    env["PATH"] = URL(fileURLWithPath: self.path).deletingLastPathComponent().path + ":/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
+                    env["HOMEBREW_NO_AUTO_UPDATE"] = "1"; env["HOMEBREW_NO_INSTALL_CLEANUP"] = "1"; env["HOMEBREW_NO_ANALYTICS"] = "1"; env["HOMEBREW_NO_COLOR"] = "1"; env["NONINTERACTIVE"] = "1"
+                    if !self.proxy.isEmpty { for k in ["http_proxy","https_proxy","HTTP_PROXY","HTTPS_PROXY"] { env[k] = self.proxy } }
+                    process.environment = env; process.standardInput = FileHandle.nullDevice
+                    process.standardOutput = oh; process.standardError = eh
+                    try process.run()
+                    var last = ""
+                    while process.isRunning {
+                        if let onOutput {
+                            let now = String((String(decoding: (try? Data(contentsOf: out)) ?? Data(), as: UTF8.self) + "\n" + String(decoding: (try? Data(contentsOf: err)) ?? Data(), as: UTF8.self)).suffix(16000))
+                            if now != last { last = now; onOutput(now) }
+                        }
+                        Thread.sleep(forTimeInterval: 0.35)
+                    }
+                    process.waitUntilExit()
+                    let result = CommandResult(status: process.terminationStatus, stdout: String(decoding: try Data(contentsOf: out), as: UTF8.self), stderr: String(decoding: try Data(contentsOf: err), as: UTF8.self))
+                    onOutput?(String((result.stdout + "\n" + result.stderr).suffix(16000)))
+                    guard allowed.contains(result.status) else { throw BrewError.failed(result.status, result.stderr + "\n" + result.stdout) }
+                    continuation.resume(returning: result)
+                } catch { continuation.resume(throwing: error) }
+            }
+        }
+    }
+}
