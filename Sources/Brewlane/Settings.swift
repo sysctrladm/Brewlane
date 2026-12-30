@@ -136,7 +136,7 @@ import BrewlaneCore
                         Text(Model.version).foregroundStyle(.secondary)
                     }
                     Text(model.appUpdateStatus).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                }
+                }.padding(.leading,2)
                 Button("Check for Updates") { AppController.current?.requestManualAppUpdate() }
                     .buttonStyle(LaneButtonStyle(horizontalPadding:Metrics.compactHorizontalPadding)).disabled(model.checkingApp)
             }.padding(.top,Metrics.gap)

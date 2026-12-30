@@ -42,7 +42,7 @@ struct Plan: Identifiable {
     var reviewedCleanup = false
 }
 @MainActor final class Model: ObservableObject {
-    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.20"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.22"
     @Published var page: Page = .installed
     @Published var inventory: [PackageItem] = []
     @Published var catalog: [PackageItem] = []
@@ -490,6 +490,10 @@ struct Plan: Identifiable {
         finishWork()
         if plan == nil { await loadManagement(page) }
     }
+    func skipAppUpdate(_ found: Release) {
+        defaults.set(found.tag_name,forKey:"skippedAppUpdateVersion")
+        if release?.tag_name == found.tag_name { release = nil }
+    }
     @discardableResult
     func checkApp(manual: Bool) async -> Release? {
         guard !checkingApp else { return nil }
@@ -510,7 +514,8 @@ struct Plan: Identifiable {
                 }
                 let version = defaults.string(forKey:"noticeVersion")
                 let when = defaults.object(forKey:"noticeTime") as? Date ?? .distantPast
-                if version != found.tag_name || Date().timeIntervalSince(when) >= 86400 {
+                if defaults.string(forKey:"skippedAppUpdateVersion") != found.tag_name &&
+                    (version != found.tag_name || Date().timeIntervalSince(when) >= 86400) {
                     release = found; defaults.set(found.tag_name,forKey:"noticeVersion"); defaults.set(Date(),forKey:"noticeTime")
                 }
             } else { appUpdateStatus = "You’re using the latest version."; release = nil }

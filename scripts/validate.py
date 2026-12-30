@@ -76,6 +76,18 @@ assert 'lastAppCheck' not in model
 assert 'if manual { release = nil }' in model and 'return found' in model
 assert 'if !model.settingsOpen, let release = model.release' in app
 assert 'struct ManualAppUpdateDialog: View' in app
+manual = app.split('struct ManualAppUpdateDialog: View',1)[1]
+assert 'static let width: CGFloat = 420' in manual
+assert 'static let minimumHeight: CGFloat = 268' in manual
+assert 'static let radius: CGFloat = 14' in manual
+assert 'private let inset: CGFloat = 19' in manual
+assert '.frame(height:36)' in manual and 'strokeBorder' in manual
+assert all(label in manual for label in ("What's New", 'View Release Notes', 'Later', 'Skip Version', 'Download'))
+assert 'hosting.fittingSize.height' in launcher and 'panel.setContentSize(size)' in launcher
+assert 'self?.model.skipAppUpdate(release)' in launcher
+assert 'defaults.set(found.tag_name,forKey:"skippedAppUpdateVersion")' in model
+check = model.split('func checkApp(manual: Bool)',1)[1].split('func bundle(importing:',1)[0]
+assert check.index('return found') < check.index('defaults.string(forKey:"skippedAppUpdateVersion")')
 assert 'guard let found = await model.checkApp(manual:true)' in launcher
 assert 'settingsWindow === parent' in launcher and 'closeManualAppUpdate()' in launcher
 assert "store['.']['BKGD'] = ('blob', struct.pack('>4sII', b'PctB', len(alias), 0))" in layout
@@ -156,6 +168,7 @@ assert 'VStack(alignment:.leading,spacing:8)' in software_update
 assert 'setting("Current version")' not in software_update
 assert 'Text("Current version")' in software_update and 'Text(Model.version)' in software_update
 assert 'Text(model.appUpdateStatus)' in software_update
+assert '}.padding(.leading,2)\n                Button("Check for Updates")' in software_update
 assert 'Button("Check for Updates") { AppController.current?.requestManualAppUpdate() }' in software_update
 assert '.buttonStyle(LaneButtonStyle(horizontalPadding:Metrics.compactHorizontalPadding)).disabled(model.checkingApp)' in software_update
 assert 'static let compactHorizontalPadding: CGFloat = 8' in controls

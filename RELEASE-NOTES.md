@@ -1,3 +1,10 @@
+# Brewlane v0.1.22
+
+- Match the manual Update Available dialog to the Mailane reference: 420-point width, content-adaptive height of at least 268 points, 14-point corners, 18-point interior margins, 1-point outline and 36-point action buttons.
+- Add the What's New section with View Release Notes and Later, Skip Version and Download actions. Skip suppresses the selected version in the startup notice but does not prevent future manual checks or notifications for newer versions.
+- Restore a 2-point leading inset on the Current version and update status text group only; retain the compact Check for Updates button and its vertical spacing.
+- Preserve the startup notification's existing appearance, Homebrew field layout and all package actions.
+
 # Brewlane v0.1.20
 
 - Reduce horizontal insets in Check for Updates and the Homebrew executable field/menu from 10 to 8 points. Reduce the executable label leading inset from 4 to 2 points. Preserve control heights, vertical spacing, typography, border styles and behavior.

@@ -1,4 +1,11 @@
-# Validation — Brewlane 0.1.20
+# Validation — Brewlane 0.1.22
+
+## v0.1.22
+
+- Baseline: exact delivered v0.1.20 patch applied to reconstructed v0.1.18.
+- Static validation, incremental patch application and startup view identity checked locally.
+- Native acceptance: open the manual check dialog for an available version in both themes; check 420-point width, adaptive height, 14-point corners, alignment, button heights, release link and keyboard actions. Use Later, Skip Version and Download; manual checks must ignore a skipped version and future versions must remain eligible for the normal startup notice. Native smoke check verifies modal geometry, visibility and restoration of parent interaction; compilation, runtime and visual checks require macOS CI.
+- Verify only the Current version/status group regains the 2-point inset while the button keeps its compact internal padding and previous vertical gaps.
 
 ## v0.1.20
 
