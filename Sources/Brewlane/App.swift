@@ -496,7 +496,8 @@ private struct CaskIconGeometry {
     }
 
     private func compactInspectorMenu(_ p: PackageItem) -> some View {
-        LaneMenu(title:"Actions",width:88,horizontalPadding:8,minimumPopupWidth:190,items:inspectorMenuItems(p))
+        LaneMenu(title:"Actions",iconOnly:true,minimumPopupWidth:190,items:inspectorMenuItems(p))
+            .help("Actions")
             .disabled(model.busy && !p.installed.isEmpty)
     }
 
@@ -514,7 +515,7 @@ private struct CaskIconGeometry {
                     Task { await model.report(["vulns","--json",p.token],title:"Security findings") }
                 } label: {
                     Text("Security Findings").fixedSize(horizontal:true,vertical:false)
-                }.buttonStyle(LaneButtonStyle(fullWidth:true,horizontalPadding:8)).disabled(model.busy)
+                }.buttonStyle(LaneButtonStyle(fullWidth:true)).disabled(model.busy)
                 compactInspectorMenu(p)
             }
         } else {
@@ -849,72 +850,35 @@ private struct UpdateDownloadStyle: ButtonStyle {
 
 // Only a successful manual check that finds a newer release opens this dialog.
 @MainActor struct ManualAppUpdateDialog: View {
-    static let width: CGFloat = 420
-    static let minimumHeight: CGFloat = 268
-    static let radius: CGFloat = 14
-    private let inset: CGFloat = 19 // 18-point content margin plus 1-point border.
     let release: Release
     let close: () -> Void
-    let skip: () -> Void
 
     var body: some View {
         let version = release.tag_name.hasPrefix("v") ? String(release.tag_name.dropFirst()) : release.tag_name
-        VStack(alignment:.leading,spacing:0) {
-            Text("Update Available")
-                .font(.system(size:20,weight:.bold))
-                .accessibilityAddTraits(.isHeader)
-                .padding(.bottom,16)
-            VStack(alignment:.leading,spacing:6) {
-                Text("Brewlane \(version) is now available.").fontWeight(.semibold)
-                Text("You're currently using version \(Model.version).").foregroundStyle(.secondary)
-            }.fixedSize(horizontal:false,vertical:true)
-            Divider().padding(.top,14).padding(.bottom,12)
-            Text("What's New")
-                .fontWeight(.semibold)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.bottom,8)
-            Button {
-                NSWorkspace.shared.open(URL(string:"https://github.com/sysctrladm/brewlane/releases")!)
-            } label: {
-                Text("View Release Notes").font(.system(size:12)).underline()
-                    .frame(height:36,alignment:.leading)
-            }.buttonStyle(.plain).accessibilityAddTraits(.isLink)
-            Spacer(minLength:28)
-            HStack(spacing:8) {
-                Spacer(minLength:0)
-                Button("Later",action:close)
-                    .buttonStyle(ManualUpdateButtonStyle()).keyboardShortcut(.cancelAction)
-                Button("Skip Version",action:skip)
-                    .buttonStyle(ManualUpdateButtonStyle())
+        VStack(alignment:.leading,spacing:12) {
+            Text("Update Available").font(.system(size:18,weight:.semibold))
+            Text("Brewlane \(version) is now available.")
+            Text("Current version: \(Model.version)").foregroundStyle(.secondary)
+            Spacer(minLength:0)
+            Divider()
+            HStack(spacing:Metrics.gap) {
+                Button {
+                    NSWorkspace.shared.open(URL(string:"https://github.com/sysctrladm/brewlane/releases")!)
+                } label: {
+                    Text("Release Notes").underline()
+                }.buttonStyle(.plain).accessibilityAddTraits(.isLink)
+                Spacer()
+                Button("Close",action:close).buttonStyle(LaneButtonStyle()).keyboardShortcut(.cancelAction)
                 Button("Download") {
                     if NSWorkspace.shared.open(URL(string:"https://github.com/sysctrladm/brewlane/releases/latest")!) { close() }
-                }.buttonStyle(ManualUpdateButtonStyle(primary:true)).keyboardShortcut(.defaultAction)
+                }.buttonStyle(UpdateDownloadStyle(height:Metrics.control)).keyboardShortcut(.defaultAction)
             }
         }
         .font(.system(size:Metrics.font))
-        .foregroundStyle(Color.primary)
-        .padding(inset)
-        .frame(width:Self.width,alignment:.leading)
-        .frame(minHeight:Self.minimumHeight,alignment:.topLeading)
-        .background(Color.laneBackground,in:RoundedRectangle(cornerRadius:Self.radius))
-        .overlay(RoundedRectangle(cornerRadius:Self.radius).strokeBorder(Color.laneBorder,lineWidth:1).allowsHitTesting(false))
+        .padding(Metrics.margin)
+        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
+        .background(Color.laneBackground)
         .tint(.primary)
         .onExitCommand(perform:close)
-    }
-}
-
-// Scoped to the manual dialog; the 310-point startup notification keeps its style.
-private struct ManualUpdateButtonStyle: ButtonStyle {
-    var primary = false
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size:13,weight:primary ? .semibold : .regular))
-            .foregroundStyle(primary ? Color.laneBackground : Color.primary)
-            .padding(.horizontal,primary ? 14 : 10)
-            .frame(height:36)
-            .background(primary ? Color.primary.opacity(configuration.isPressed ? 0.78 : 0.90) : (configuration.isPressed ? Color.laneSelected : Color.laneSurface),
-                        in:RoundedRectangle(cornerRadius:8))
-            .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(primary ? Color.clear : Color.laneBorder,lineWidth:1))
-            .contentShape(RoundedRectangle(cornerRadius:8))
     }
 }

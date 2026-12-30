@@ -42,7 +42,7 @@ struct Plan: Identifiable {
     var reviewedCleanup = false
 }
 @MainActor final class Model: ObservableObject {
-    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.24"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.26"
     @Published var page: Page = .installed
     @Published var inventory: [PackageItem] = []
     @Published var catalog: [PackageItem] = []
@@ -505,10 +505,6 @@ struct Plan: Identifiable {
         operationCanAutoDismiss = completed && !cancelQueue && !inventoryFailure && plan == nil && error == nil
         finishWork()
         if plan == nil { await loadManagement(page) }
-    }
-    func skipAppUpdate(_ found: Release) {
-        defaults.set(found.tag_name,forKey:"skippedAppUpdateVersion")
-        if release?.tag_name == found.tag_name { release = nil }
     }
     @discardableResult
     func checkApp(manual: Bool) async -> Release? {

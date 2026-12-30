@@ -1,3 +1,9 @@
+# Brewlane v0.1.26
+
+- Replace the compact inspector Actions text dropdown with a square 30-point ellipsis button, retaining a 190-point minimum menu width, accessible name and all actions. Give the adjacent primary or Security Findings button the remaining space.
+- Restore the original v0.1.20 manual update dialog (440 × 180 points, Release Notes, Close and Download). Previously skipped release preferences remain honored by startup checking; manual checks still ignore them.
+- Keep the startup update notification and operation completion notification unchanged.
+
 # Brewlane v0.1.24
 
 - Successful completed operations use bottom-center floating notifications: adaptive-width compact rounded box, green success icon, vertical divider, Details and dismiss controls, 9-point corners and a 3-point countdown bar.

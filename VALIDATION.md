@@ -1,4 +1,10 @@
-# Validation — Brewlane 0.1.24
+# Validation — Brewlane 0.1.26
+
+## v0.1.26
+
+- Baseline: exact delivered v0.1.24 incremental patch. Static validation and clean incremental patch application checked locally.
+- Restored manual update view and presentation function compare exactly against v0.1.20; native smoke check verifies 440 × 180 geometry, visibility and restoring parent interaction.
+- Native acceptance: verify the 30 × 30 icon-only Actions trigger and wider menu in both themes for install, upgrade and installed formulae; confirm tooltips, accessibility labels, keyboard operation, screen-edge placement and all menu actions. Verify previously approved operation countdown and startup notification remain unchanged. Native macOS compilation, XCTest and visual checks require CI.
 
 ## v0.1.24
 

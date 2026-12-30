@@ -77,15 +77,11 @@ assert 'if manual { release = nil }' in model and 'return found' in model
 assert 'if !model.settingsOpen, let release = model.release' in app
 assert 'struct ManualAppUpdateDialog: View' in app
 manual = app.split('struct ManualAppUpdateDialog: View',1)[1]
-assert 'static let width: CGFloat = 420' in manual
-assert 'static let minimumHeight: CGFloat = 268' in manual
-assert 'static let radius: CGFloat = 14' in manual
-assert 'private let inset: CGFloat = 19' in manual
-assert '.frame(height:36)' in manual and 'strokeBorder' in manual
-assert all(label in manual for label in ("What's New", 'View Release Notes', 'Later', 'Skip Version', 'Download'))
-assert 'hosting.fittingSize.height' in launcher and 'panel.setContentSize(size)' in launcher
-assert 'self?.model.skipAppUpdate(release)' in launcher
-assert 'defaults.set(found.tag_name,forKey:"skippedAppUpdateVersion")' in model
+assert 'NSSize(width:440,height:180)' in launcher
+assert '.clipShape(RoundedRectangle(cornerRadius:10))' in launcher
+assert all(label in manual for label in ('Release Notes', 'Close', 'Download'))
+assert 'ManualUpdateButtonStyle' not in manual and 'Skip Version' not in manual
+assert 'func skipAppUpdate(' not in model and 'self?.model.skipAppUpdate(release)' not in launcher
 check = model.split('func checkApp(manual: Bool)',1)[1].split('func bundle(importing:',1)[0]
 assert check.index('return found') < check.index('defaults.string(forKey:"skippedAppUpdateVersion")')
 assert 'guard let found = await model.checkApp(manual:true)' in launcher
@@ -208,7 +204,14 @@ assert 'public static let choices = [5,10,15,30,0]' in core
 assert 'public static let defaultSeconds = 10' in core
 assert 'guard timed, !paused, elapsed.isFinite, elapsed > 0' in core
 inspector = app.split('private func inspectorMenuItems(',1)[1].split('func inspector(',1)[0]
-assert 'LaneMenu(title:"Actions",width:88,horizontalPadding:8,minimumPopupWidth:190' in inspector
+assert 'LaneMenu(title:"Actions",iconOnly:true,minimumPopupWidth:190' in inspector
+assert '.help("Actions")' in inspector
+assert 'iconOnly:Bool = false' in controls
+icon_trigger = controls.split('if iconOnly {',1)[1].split('} else {',1)[0]
+assert 'Image(systemName:"ellipsis")' in icon_trigger
+assert '.frame(width:Metrics.control,height:Metrics.control)' in icon_trigger
+assert 'Text(title)' not in icon_trigger
+assert '.accessibilityLabel(title).accessibilityValue(menuAccessibilityValue)' in controls
 assert 'if action != "reinstall"' in inspector
 assert 'if primaryAction(p) == "upgrade"' in inspector
 assert 'LaneMenuItem("Reinstall")' in inspector and 'LaneMenuItem("Uninstall",destructive:true)' in inspector

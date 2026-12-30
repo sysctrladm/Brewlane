@@ -92,12 +92,13 @@ struct LaneField: View {
     var fullWidth = false
     let confirmation: String?
     let horizontalPadding: CGFloat
+    let iconOnly: Bool
     let minimumPopupWidth: CGFloat?
     let items: [LaneMenuItem]
     @State private var expanded = false
     @Environment(\.isEnabled) private var enabled
-    init(title:String,width:CGFloat? = nil,fullWidth:Bool = false,confirmation:String? = nil,horizontalPadding:CGFloat = 10,minimumPopupWidth:CGFloat? = nil,items:[LaneMenuItem]) {
-        self.title = title; self.width = width; self.fullWidth = fullWidth; self.confirmation = confirmation; self.horizontalPadding = horizontalPadding; self.minimumPopupWidth = minimumPopupWidth; self.items = items
+    init(title:String,width:CGFloat? = nil,fullWidth:Bool = false,confirmation:String? = nil,horizontalPadding:CGFloat = 10,iconOnly:Bool = false,minimumPopupWidth:CGFloat? = nil,items:[LaneMenuItem]) {
+        self.title = title; self.width = width; self.fullWidth = fullWidth; self.confirmation = confirmation; self.horizontalPadding = horizontalPadding; self.iconOnly = iconOnly; self.minimumPopupWidth = minimumPopupWidth; self.items = items
     }
     private var menuAccessibilityValue: String {
         let state = expanded ? "Expanded" : "Collapsed"
@@ -105,21 +106,28 @@ struct LaneField: View {
     }
     var body: some View {
         Button { expanded.toggle() } label: {
-            HStack(spacing:Metrics.gap) {
-                Text(title).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength:4)
-                if let confirmation {
-                    Image(systemName:"checkmark.circle")
-                        .font(.system(size:13)).foregroundStyle(.secondary)
-                        .help(confirmation).accessibilityHidden(true)
-                }
-                Image(systemName:"chevron.down").font(.system(size:10,weight:.medium))
-            }.font(.system(size:Metrics.font)).padding(.horizontal,horizontalPadding)
-                .frame(height:Metrics.control).frame(width:width)
-                .frame(maxWidth:fullWidth ? .infinity : nil)
-                .modifier(LaneFrame())
+            if iconOnly {
+                Image(systemName:"ellipsis").font(.system(size:Metrics.icon,weight:.medium))
+                    .frame(width:Metrics.control,height:Metrics.control)
+                    .modifier(LaneFrame())
+                    .contentShape(Rectangle())
+            } else {
+                HStack(spacing:Metrics.gap) {
+                    Text(title).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength:4)
+                    if let confirmation {
+                        Image(systemName:"checkmark.circle")
+                            .font(.system(size:13)).foregroundStyle(.secondary)
+                            .help(confirmation).accessibilityHidden(true)
+                    }
+                    Image(systemName:"chevron.down").font(.system(size:10,weight:.medium))
+                }.font(.system(size:Metrics.font)).padding(.horizontal,horizontalPadding)
+                    .frame(height:Metrics.control).frame(width:width)
+                    .frame(maxWidth:fullWidth ? .infinity : nil)
+                    .modifier(LaneFrame())
+            }
         }.buttonStyle(.plain).opacity(enabled ? 1 : 0.45)
-            .fixedSize(horizontal:width == nil && !fullWidth,vertical:true)
+            .fixedSize(horizontal:iconOnly || (width == nil && !fullWidth),vertical:true)
             .accessibilityLabel(title).accessibilityValue(menuAccessibilityValue)
             .background(LaneMenuAnchor(expanded:$expanded,enabled:enabled,minimumPopupWidth:minimumPopupWidth,items:items))
             .onChange(of:enabled) { _,value in if !value { expanded = false } }

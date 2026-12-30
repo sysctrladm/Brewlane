@@ -58,8 +58,8 @@ import Darwin
             guard let parent = settingsWindow else { exit(1) }
             presentManualAppUpdate(Release(tag_name:"v99.0.0",draft:false,prerelease:false,html_url:"https://github.com/sysctrladm/brewlane/releases"),parent:parent)
             guard let updatePanel = manualUpdateWindow, updatePanel.isVisible, parent.ignoresMouseEvents,
-                  abs(updatePanel.frame.width - ManualAppUpdateDialog.width) < 0.5,
-                  updatePanel.frame.height >= ManualAppUpdateDialog.minimumHeight else { exit(1) }
+                  abs(updatePanel.frame.width - 440) < 0.5,
+                  abs(updatePanel.frame.height - 180) < 0.5 else { exit(1) }
             closeManualAppUpdate()
             guard manualUpdateWindow == nil, !parent.ignoresMouseEvents else { exit(1) }
             Task {
@@ -185,23 +185,15 @@ import Darwin
 
     private func presentManualAppUpdate(_ release: Release,parent:NSWindow) {
         cancelShortcutCapture()
-        let view = ManualAppUpdateDialog(release:release,close:{ [weak self] in
-            self?.closeManualAppUpdate()
-        },skip:{ [weak self] in
-            self?.model.skipAppUpdate(release)
-            self?.closeManualAppUpdate()
-        })
-        let hosting = NSHostingView(rootView:view.fixedSize(horizontal:false,vertical:true)
-            .clipShape(RoundedRectangle(cornerRadius:ManualAppUpdateDialog.radius)))
-        let height = max(ManualAppUpdateDialog.minimumHeight,ceil(hosting.fittingSize.height))
-        let size = NSSize(width:ManualAppUpdateDialog.width,height:height)
+        let size = NSSize(width:440,height:180)
         let panel = ManualUpdatePanel(contentRect:NSRect(origin:.zero,size:size),styleMask:[.borderless],backing:.buffered,defer:false)
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false
         panel.hasShadow = true
         panel.backgroundColor = .clear
-        panel.contentView = hosting
-        panel.setContentSize(size)
+        panel.contentView = NSHostingView(rootView:ManualAppUpdateDialog(release:release,close:{ [weak self] in
+            self?.closeManualAppUpdate()
+        }).frame(width:size.width,height:size.height).clipShape(RoundedRectangle(cornerRadius:10)))
         panel.setFrameOrigin(NSPoint(x:parent.frame.midX-size.width/2,y:parent.frame.midY-size.height/2))
         manualUpdateWindow = panel
         parent.addChildWindow(panel,ordered:.above)
