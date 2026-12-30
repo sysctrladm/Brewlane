@@ -92,11 +92,12 @@ struct LaneField: View {
     var fullWidth = false
     let confirmation: String?
     let horizontalPadding: CGFloat
+    let minimumPopupWidth: CGFloat?
     let items: [LaneMenuItem]
     @State private var expanded = false
     @Environment(\.isEnabled) private var enabled
-    init(title:String,width:CGFloat? = nil,fullWidth:Bool = false,confirmation:String? = nil,horizontalPadding:CGFloat = 10,items:[LaneMenuItem]) {
-        self.title = title; self.width = width; self.fullWidth = fullWidth; self.confirmation = confirmation; self.horizontalPadding = horizontalPadding; self.items = items
+    init(title:String,width:CGFloat? = nil,fullWidth:Bool = false,confirmation:String? = nil,horizontalPadding:CGFloat = 10,minimumPopupWidth:CGFloat? = nil,items:[LaneMenuItem]) {
+        self.title = title; self.width = width; self.fullWidth = fullWidth; self.confirmation = confirmation; self.horizontalPadding = horizontalPadding; self.minimumPopupWidth = minimumPopupWidth; self.items = items
     }
     private var menuAccessibilityValue: String {
         let state = expanded ? "Expanded" : "Collapsed"
@@ -120,7 +121,7 @@ struct LaneField: View {
         }.buttonStyle(.plain).opacity(enabled ? 1 : 0.45)
             .fixedSize(horizontal:width == nil && !fullWidth,vertical:true)
             .accessibilityLabel(title).accessibilityValue(menuAccessibilityValue)
-            .background(LaneMenuAnchor(expanded:$expanded,enabled:enabled,items:items))
+            .background(LaneMenuAnchor(expanded:$expanded,enabled:enabled,minimumPopupWidth:minimumPopupWidth,items:items))
             .onChange(of:enabled) { _,value in if !value { expanded = false } }
             .onDisappear { expanded = false }
     }
@@ -182,6 +183,7 @@ private final class FlatMenuPanel: NSPanel {
 @MainActor private struct LaneMenuAnchor: NSViewRepresentable {
     @Binding var expanded: Bool
     let enabled: Bool
+    let minimumPopupWidth: CGFloat?
     let items: [LaneMenuItem]
     func makeNSView(context: Context) -> NSView { NSView(frame:.zero) }
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -190,6 +192,7 @@ private final class FlatMenuPanel: NSPanel {
         c.expanded = $expanded
         c.items = items
         c.enabled = enabled
+        c.minimumPopupWidth = minimumPopupWidth
         if expanded && enabled && !items.isEmpty {
             // Defer window creation until the SwiftUI layout pass has completed.
             if c.panel == nil {
@@ -209,6 +212,7 @@ private final class FlatMenuPanel: NSPanel {
         var expanded: Binding<Bool>?
         var items: [LaneMenuItem] = []
         var enabled = true
+        var minimumPopupWidth: CGFloat?
         fileprivate var panel: FlatMenuPanel?
         private weak var anchor: NSView?
         private weak var parent: NSWindow?
@@ -229,7 +233,7 @@ private final class FlatMenuPanel: NSPanel {
             }
             let trigger = window.convertToScreen(view.convert(view.bounds,to:nil))
             let visible = screen.visibleFrame
-            let width = min(trigger.width,visible.width)
+            let width = min(max(trigger.width,minimumPopupWidth ?? trigger.width),visible.width)
             let rowHeight = items.reduce(CGFloat(8)) { $0 + ($1.action == nil ? 1 : Metrics.control) }
             let desired = rowHeight + CGFloat(max(0,items.count-1))*2 + 2
             let below = max(0,trigger.minY-visible.minY-4)
@@ -237,7 +241,8 @@ private final class FlatMenuPanel: NSPanel {
             let openBelow = below >= desired || below >= above
             let height = min(desired,openBelow ? below : above)
             guard height >= Metrics.control else { expanded?.wrappedValue = false; return }
-            let x = min(max(trigger.minX,visible.minX),visible.maxX-width)
+            let alignedX = minimumPopupWidth == nil ? trigger.minX : trigger.maxX-width
+            let x = min(max(alignedX,visible.minX),visible.maxX-width)
             let y = openBelow ? trigger.minY-height-4 : trigger.maxY+4
             let rect = NSRect(x:x,y:y,width:width,height:height)
             let popup = FlatMenuPanel(contentRect:rect,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)

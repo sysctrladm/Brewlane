@@ -5,6 +5,35 @@ import Darwin
 import Glibc
 #endif
 
+// Pure timing state shared by the operation toast and regression tests.
+public struct OperationNoticeCountdown: Equatable, Sendable {
+    public static let choices = [5,10,15,30,0]
+    public static let defaultSeconds = 10
+    public let seconds: Int
+    public private(set) var remaining: Double
+    public init(seconds: Int) {
+        self.seconds = Self.choices.contains(seconds) ? seconds : Self.defaultSeconds
+        remaining = Double(self.seconds)
+    }
+    public var timed: Bool { seconds > 0 }
+    public var fraction: Double { timed ? min(1,max(0,remaining / Double(seconds))) : 1 }
+    public var expired: Bool { timed && remaining <= 0 }
+    public mutating func advance(by elapsed: Double, paused: Bool) {
+        guard timed, !paused, elapsed.isFinite, elapsed > 0 else { return }
+        remaining = max(0,remaining-elapsed)
+    }
+    // Keep the existing completion message for operations without a package-specific title.
+    public static func title(_ summary: String) -> String {
+        guard summary.hasSuffix(" completed") else { return summary }
+        let verbs = [("Install ","installed"),("Reinstall ","reinstalled"),("Upgrade ","upgraded")]
+        for (prefix,verb) in verbs where summary.hasPrefix(prefix) {
+            let name = summary.dropFirst(prefix.count).dropLast(" completed".count)
+            if !name.isEmpty { return String(name)+" "+verb }
+        }
+        return summary
+    }
+}
+
 public enum Kind: String, Codable, CaseIterable, Sendable {
     case formula, cask
     public var label: String { self == .formula ? "Formula" : "Cask" }

@@ -31,6 +31,7 @@ import BrewlaneCore
         basicSettingsView
             .onChange(of:model.interval) { _,_ in model.saveSettings() }
             .onChange(of:model.notifications) { _,_ in model.saveSettings() }
+            .onChange(of:model.operationNotificationTimeout) { _,_ in model.saveSettings() }
             .onChange(of:model.greedy) { _,_ in model.saveSettings() }
             .onChange(of:model.logging) { _,_ in model.saveSettings() }
             .onChange(of:model.retention) { _,_ in model.saveSettings() }
@@ -104,6 +105,7 @@ import BrewlaneCore
             generalPreferences
             softwareUpdatePreferences
             packageUpdatePreferences
+            notificationPreferences
         }
     }
 
@@ -156,6 +158,23 @@ import BrewlaneCore
             Divider()
             LaneToggle(title:"Include auto-updating casks",value:$model.greedy)
         }
+    }
+
+    private var notificationPreferences: some View {
+        LaneSection(title:"Notifications") {
+            setting("Operation notification timeout") {
+                LaneMenu(title:timeoutTitle(model.operationNotificationTimeout),width:150,
+                         items:OperationNoticeCountdown.choices.map { value in
+                    LaneMenuItem(timeoutTitle(value),selected:model.operationNotificationTimeout == value) {
+                        model.operationNotificationTimeout = value
+                    }
+                })
+            }
+        }
+    }
+
+    private func timeoutTitle(_ seconds: Int) -> String {
+        seconds == 0 ? "Never" : "\(seconds) seconds"
     }
 
     private var appearancePage: some View {

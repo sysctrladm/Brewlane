@@ -1,3 +1,10 @@
+# Brewlane v0.1.24
+
+- Successful completed operations use bottom-center floating notifications: adaptive-width compact rounded box, green success icon, vertical divider, Details and dismiss controls, 9-point corners and a 3-point countdown bar.
+- General → Notifications offers a persistent timeout of 5, 10 (default), 15 or 30 seconds, or Never. Countdown pauses on hover, while expanded or while Settings is open. Running commands, failed operations, retries, follow-up reviews and command reports retain their existing operation panel.
+- Inspector actions adapt to package status. Install or Upgrade is paired with a compact Actions menu; up-to-date installed formulae show Security Findings and Actions, and installed casks show Actions. Reinstall, Pin/Unpin, applicable Security Findings, Copy Brew Command, Reveal in Finder and Uninstall remain available as appropriate. Expanded menu width is independent of its compact trigger.
+- Preserve the existing update notification, manual update dialog, package command handling and status bar.
+
 # Brewlane v0.1.22
 
 - Match the manual Update Available dialog to the Mailane reference: 420-point width, content-adaptive height of at least 268 points, 14-point corners, 18-point interior margins, 1-point outline and 36-point action buttons.

@@ -233,15 +233,26 @@ private struct CaskIconGeometry {
                     header
                     Divider()
                     mainContent
-                    if !model.operationSummary.isEmpty || !model.queue.isEmpty || model.failedPlan != nil { operationPanel }
+                    if !showsOperationNotice && (!model.operationSummary.isEmpty || !model.queue.isEmpty || model.failedPlan != nil) { operationPanel }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
-                    // Overlay only the content pane, not the status bar. It does not
-                    // participate in the main layout or change the package list size.
+                    // Both notifications float above the status bar, without resizing content.
                     .overlay(alignment:.bottomTrailing) {
-                        if !model.settingsOpen, let release = model.release {
-                            AppUpdateNotice(release:release) { model.release = nil }
-                                .padding(.trailing,AppUpdateNotice.edge)
-                                .padding(.bottom,AppUpdateNotice.edge)
+                        VStack(alignment:.trailing,spacing:10) {
+                            if showsOperationNotice {
+                                let noticeID = model.operationNoticeID
+                                OperationCompletionNotice(summary:model.operationSummary,output:model.output,
+                                    timeout:model.operationNotificationTimeout,paused:model.settingsOpen) {
+                                    model.dismissOperationNotice(noticeID)
+                                }.id(noticeID)
+                                    .frame(maxWidth:.infinity,alignment:.center)
+                                    .padding(.horizontal,Metrics.margin)
+                                    .padding(.bottom,model.settingsOpen || model.release == nil ? 10 : 0)
+                            }
+                            if !model.settingsOpen, let release = model.release {
+                                AppUpdateNotice(release:release) { model.release = nil }
+                                    .padding(.trailing,AppUpdateNotice.edge)
+                                    .padding(.bottom,AppUpdateNotice.edge)
+                            }
                         }
                     }
             }
@@ -252,6 +263,11 @@ private struct CaskIconGeometry {
                 statusBar
             }.frame(height:Metrics.row)
         }
+    }
+
+    private var showsOperationNotice: Bool {
+        model.operationCanAutoDismiss && model.operationSuccess == true &&
+            !model.operationSummary.isEmpty && model.queue.isEmpty && model.failedPlan == nil
     }
 
     private var settingsFooter: some View {
@@ -458,33 +474,51 @@ private struct CaskIconGeometry {
 
     private func inspectorMenuItems(_ p: PackageItem) -> [LaneMenuItem] {
         var items: [LaneMenuItem] = []
-        if primaryAction(p) != "reinstall" {
+        if !p.installed.isEmpty {
             items.append(LaneMenuItem("Reinstall") { model.propose("reinstall",[p]) })
+            if p.kind == .formula {
+                items.append(LaneMenuItem(p.pinned ? "Unpin Version" : "Pin Version") { model.propose(p.pinned ? "unpin" : "pin",[p]) })
+                if primaryAction(p) == "upgrade" {
+                    items.append(LaneMenuItem("Security Findings") { Task { await model.report(["vulns","--json",p.token],title:"Security findings") } })
+                }
+            }
+            items.append(.divider)
         }
-        if p.kind == .formula {
-            items.append(LaneMenuItem(p.pinned ? "Unpin Version" : "Pin Version") { model.propose(p.pinned ? "unpin" : "pin",[p]) })
-        }
-        if !items.isEmpty { items.append(.divider) }
         items.append(LaneMenuItem("Copy Brew Command") { copyBrewCommand(p) })
         if let location = installedLocation(p) {
             items.append(LaneMenuItem("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([location]) })
         }
-        items.append(.divider)
-        items.append(LaneMenuItem("Uninstall",destructive:true) { model.propose("uninstall",[p]) })
+        if !p.installed.isEmpty {
+            items.append(.divider)
+            items.append(LaneMenuItem("Uninstall",destructive:true) { model.propose("uninstall",[p]) })
+        }
         return items
     }
 
+    private func compactInspectorMenu(_ p: PackageItem) -> some View {
+        LaneMenu(title:"Actions",width:88,horizontalPadding:8,minimumPopupWidth:190,items:inspectorMenuItems(p))
+            .disabled(model.busy && !p.installed.isEmpty)
+    }
+
     @ViewBuilder private func inspectorActions(_ p: PackageItem) -> some View {
-        Button(primaryAction(p).capitalized) { model.propose(primaryAction(p),[p]) }
-            .buttonStyle(LaneButtonStyle(fullWidth:true)).disabled(model.busy)
-        if p.installed.isEmpty {
-            Button("Copy Brew Command") { copyBrewCommand(p) }
-                .buttonStyle(LaneButtonStyle(fullWidth:true))
+        let action = primaryAction(p)
+        if action != "reinstall" {
+            HStack(spacing:Metrics.gap) {
+                Button(action.capitalized) { model.propose(action,[p]) }
+                    .buttonStyle(LaneButtonStyle(fullWidth:true)).disabled(model.busy)
+                compactInspectorMenu(p)
+            }
+        } else if p.kind == .formula {
+            HStack(spacing:Metrics.gap) {
+                Button {
+                    Task { await model.report(["vulns","--json",p.token],title:"Security findings") }
+                } label: {
+                    Text("Security Findings").fixedSize(horizontal:true,vertical:false)
+                }.buttonStyle(LaneButtonStyle(fullWidth:true,horizontalPadding:8)).disabled(model.busy)
+                compactInspectorMenu(p)
+            }
         } else {
-            LaneMenu(title:"More Actions",fullWidth:true,items:inspectorMenuItems(p)).disabled(model.busy)
-        }
-        if p.kind == .formula && !p.installed.isEmpty {
-            Button("Security Findings") { Task { await model.report(["vulns","--json",p.token],title:"Security findings") } }.buttonStyle(LaneButtonStyle(fullWidth:true)).disabled(model.busy)
+            LaneMenu(title:"Actions",fullWidth:true,minimumPopupWidth:190,items:inspectorMenuItems(p)).disabled(model.busy)
         }
     }
     func inspector(_ p: PackageItem) -> some View {
@@ -607,6 +641,99 @@ private struct CaskIconGeometry {
                 HStack { Spacer(); Button("Copy Output") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(model.output,forType:.string) } }
             }
         }.padding(.horizontal,Metrics.margin).padding(.bottom,Metrics.gap).background(Color.laneBackground)
+    }
+}
+
+@MainActor private struct OperationCompletionNotice: View {
+    let summary: String
+    let output: String
+    let timeout: Int
+    let paused: Bool
+    let dismiss: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovered = false
+    @State private var expanded = false
+    @State private var countdown = OperationNoticeCountdown(seconds:OperationNoticeCountdown.defaultSeconds)
+    private struct TimerKey: Equatable {
+        let timeout: Int
+        let paused: Bool
+    }
+    private var timerKey: TimerKey {
+        TimerKey(timeout:timeout,paused:hovered || expanded || paused)
+    }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:0) {
+            HStack(spacing:8) {
+                Image(systemName:"checkmark.circle")
+                    .font(.system(size:15,weight:.medium))
+                    .foregroundStyle(Color(nsColor:.systemGreen))
+                    .accessibilityLabel("Success")
+                Text(OperationNoticeCountdown.title(summary))
+                    .font(.system(size:Metrics.font,weight:.medium))
+                    .lineLimit(1).truncationMode(.middle)
+                    .frame(maxWidth:380,alignment:.leading)
+                    .help(OperationNoticeCountdown.title(summary))
+                    .layoutPriority(1)
+                Divider().frame(height:26)
+                Button(expanded ? "Hide Details" : "Details") { expanded.toggle() }
+                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                    .fixedSize().disabled(output.isEmpty)
+                Button(action:dismiss) {
+                    Image(systemName:"xmark").font(.system(size:11))
+                        .foregroundStyle(.secondary).frame(width:20,height:24).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Dismiss Notification")
+            }.padding(.horizontal,12).padding(.vertical,10)
+            if expanded && !output.isEmpty {
+                Divider()
+                VStack(alignment:.leading,spacing:8) {
+                    ScrollView {
+                        Text(output).font(.system(.caption,design:.monospaced))
+                            .textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+                    }.frame(height:100)
+                    HStack {
+                        Spacer()
+                        Button("Copy Output") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(output,forType:.string)
+                        }
+                    }
+                }.padding(12).frame(width:460)
+            }
+            if timeout > 0 {
+                GeometryReader { geometry in
+                    ZStack(alignment:.leading) {
+                        Color.laneBorder
+                        Color.secondary.frame(width:geometry.size.width*CGFloat(countdown.fraction))
+                    }
+                }.frame(height:3).accessibilityHidden(true)
+            }
+        }
+        .fixedSize(horizontal:true,vertical:false)
+        .frame(maxWidth:560)
+        .background(Color.laneSidebar,in:RoundedRectangle(cornerRadius:9))
+        .clipShape(RoundedRectangle(cornerRadius:9))
+        .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(Color.laneBorder,lineWidth:1).allowsHitTesting(false))
+        .shadow(color:.black.opacity(scheme == .dark ? 0.32 : 0.10),radius:6,x:0,y:2)
+        .onHover { hovered = $0 }
+        .task(id:timerKey) { await runCountdown(timerKey) }
+    }
+
+    private func runCountdown(_ key: TimerKey) async {
+        if countdown.seconds != key.timeout { countdown = OperationNoticeCountdown(seconds:key.timeout) }
+        guard countdown.timed, !key.paused, !Task.isCancelled else { return }
+        let clock = ContinuousClock()
+        var last = clock.now
+        while !Task.isCancelled {
+            do { try await Task.sleep(nanoseconds:50_000_000) } catch { return }
+            guard !Task.isCancelled else { return }
+            let now = clock.now
+            let elapsed = last.duration(to:now).components
+            last = now
+            countdown.advance(by:Double(elapsed.seconds)+Double(elapsed.attoseconds)/1e18,
+                              paused:false)
+            if countdown.expired { dismiss(); return }
+        }
     }
 }
 

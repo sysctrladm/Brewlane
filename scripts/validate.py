@@ -184,7 +184,34 @@ assert 'if proxyMode == "Custom" {' in proxy_section and 'Button("Apply")' in pr
 assert 'Enter an HTTP(S) proxy URL without credentials.' in proxy_section
 assert 'class FlatMenuPanel: NSPanel' in controls
 assert '.popover(' not in controls and 'LaneFrame(selected:expanded)' not in controls
-assert 'let width = min(trigger.width,visible.width)' in controls
+assert 'let width = min(max(trigger.width,minimumPopupWidth ?? trigger.width),visible.width)' in controls
 assert 'item.selected || hovered || keyboardFocused' in controls
 assert 'NSEvent.removeMonitor(monitor)' in controls
+# Approved operation notification and adaptive inspector actions.
+toast = app.split('struct OperationCompletionNotice: View',1)[1].split('struct PlanReview:',1)[0]
+assert '.frame(height:3)' in toast and 'RoundedRectangle(cornerRadius:9)' in toast
+assert 'Divider().frame(height:26)' in toast
+assert 'Button(expanded ? "Hide Details" : "Details")' in toast
+assert 'paused:hovered || expanded || paused' in toast and '.task(id:timerKey)' in toast
+assert 'let clock = ContinuousClock()' in toast
+assert 'model.dismissOperationNotice(noticeID)' in app and '.id(noticeID)' in app
+assert 'if !showsOperationNotice && (!model.operationSummary.isEmpty' in app
+assert 'func dismissOperationNotice(_ id: UUID)' in model
+assert 'guard operationNoticeID == id, operationCanAutoDismiss, operationSuccess == true' in model
+assert model.count('operationCanAutoDismiss = false; operationNoticeID = UUID()') == 2
+assert 'operationCanAutoDismiss = completed && !cancelQueue && !inventoryFailure && plan == nil && error == nil' in model
+assert 'setting("Operation notification timeout")' in settings
+assert 'OperationNoticeCountdown.choices.map' in settings
+assert 'defaults.set(operationNotificationTimeout,forKey:"operationNotificationTimeout")' in model
+core = (root / 'Sources/BrewlaneCore/Core.swift').read_text()
+assert 'public static let choices = [5,10,15,30,0]' in core
+assert 'public static let defaultSeconds = 10' in core
+assert 'guard timed, !paused, elapsed.isFinite, elapsed > 0' in core
+inspector = app.split('private func inspectorMenuItems(',1)[1].split('func inspector(',1)[0]
+assert 'LaneMenu(title:"Actions",width:88,horizontalPadding:8,minimumPopupWidth:190' in inspector
+assert 'if action != "reinstall"' in inspector
+assert 'if primaryAction(p) == "upgrade"' in inspector
+assert 'LaneMenuItem("Reinstall")' in inspector and 'LaneMenuItem("Uninstall",destructive:true)' in inspector
+assert 'LaneMenuItem("Copy Brew Command")' in inspector and 'LaneMenuItem("Reveal in Finder")' in inspector
+assert 'Text("Security Findings").fixedSize' in inspector
 print('PASS: version, shell syntax, Python syntax, icon variants and release safeguards')

@@ -1,4 +1,11 @@
-# Validation — Brewlane 0.1.22
+# Validation — Brewlane 0.1.24
+
+## v0.1.24
+
+- Baseline: exact delivered v0.1.22 incremental patch.
+- Static validation and clean incremental patch application checked locally. Countdown regression XCTest cases cover progress, pausing, expiry, Never, invalid preference and package-completion title formatting. Native XCTest and compilation require macOS CI.
+- Native acceptance: exercise successful installation/reinstall/upgrade, long names, rapid consecutive operations, every timeout option, hover, expanded output, copying and closing, Settings and simultaneous startup notification. Verify bar decreases monotonically, resumes instead of restarting on hover/expand, and stale tasks cannot dismiss new notifications. Verify failures, reports, retries and follow-up reviews retain their visible operation panel.
+- Check inspector in both themes for installed/up-to-date formulae and casks, uninstalled packages, pinned/outdated formulae and upgradable casks. Open the widened Actions menu near the screen edge, verify all applicable actions and menu keyboard handling. Native rendering and packaging remain unverified locally.
 
 ## v0.1.22
 

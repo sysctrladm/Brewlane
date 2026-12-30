@@ -3,6 +3,25 @@ import Foundation
 @testable import BrewlaneCore
 
 final class CoreTests: XCTestCase {
+    func testOperationNoticeCountdown() {
+        var timer = OperationNoticeCountdown(seconds:10)
+        timer.advance(by:4,paused:false)
+        XCTAssertEqual(timer.fraction,0.6,accuracy:0.0001)
+        timer.advance(by:60,paused:true)
+        XCTAssertEqual(timer.remaining,6)
+        timer.advance(by:6,paused:false)
+        XCTAssertTrue(timer.expired)
+        XCTAssertEqual(timer.fraction,0)
+        var never = OperationNoticeCountdown(seconds:0)
+        never.advance(by:100,paused:false)
+        XCTAssertFalse(never.expired)
+        XCTAssertEqual(never.fraction,1)
+        XCTAssertEqual(OperationNoticeCountdown(seconds:42).seconds,10)
+        XCTAssertEqual(OperationNoticeCountdown.title("Install pi-coding-agent completed"),"pi-coding-agent installed")
+        XCTAssertEqual(OperationNoticeCountdown.title("Upgrade 2 packages completed"),"2 packages upgraded")
+        XCTAssertEqual(OperationNoticeCountdown.title("Review cleanup completed"),"Review cleanup completed")
+    }
+
     func testVersions() {
         XCTAssertTrue(BrewParser.newer("v0.1.10",than:"0.1.8"))
         XCTAssertFalse(BrewParser.newer("0.1.0",than:"0.1.0"))

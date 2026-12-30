@@ -42,7 +42,7 @@ struct Plan: Identifiable {
     var reviewedCleanup = false
 }
 @MainActor final class Model: ObservableObject {
-    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.22"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.24"
     @Published var page: Page = .installed
     @Published var inventory: [PackageItem] = []
     @Published var catalog: [PackageItem] = []
@@ -62,6 +62,8 @@ struct Plan: Identifiable {
     @Published var output = ""
     @Published var operationSummary = ""
     @Published var operationSuccess: Bool?
+    @Published private(set) var operationNoticeID = UUID()
+    @Published private(set) var operationCanAutoDismiss = false
     @Published var error: String?
     @Published var plan: Plan?
     @Published var failedPlan: Plan?
@@ -101,6 +103,7 @@ struct Plan: Identifiable {
     @Published var hideDependencies: Bool
     @Published var logging: Bool
     @Published var notifications: Bool
+    @Published var operationNotificationTimeout: Int
     @Published var greedy: Bool
     @Published var startupPage: String
     @Published var retention: Int
@@ -114,12 +117,13 @@ struct Plan: Identifiable {
     var updates: [PackageItem] { inventory.filter(\.outdated) }
     init() {
         let d = UserDefaults.standard
-        d.register(defaults: ["appearance":"System","proxy":"System","autoApp":true,"interval":24,"hideDependencies":true,"logging":true,"notifications":true,"startupPage":"Installed","retention":7])
+        d.register(defaults: ["appearance":"System","proxy":"System","autoApp":true,"interval":24,"hideDependencies":true,"logging":true,"notifications":true,"startupPage":"Installed","retention":7,"operationNotificationTimeout":OperationNoticeCountdown.defaultSeconds])
         let saved = d.string(forKey:"path") ?? ""
         path = FileManager.default.isExecutableFile(atPath:saved) ? saved : BrewRunner.detected().first ?? ""
         proxy = d.string(forKey:"proxy") ?? "System"; appearance = d.string(forKey:"appearance") ?? "System"
         menuBar = d.bool(forKey:"menuBar"); autoApp = d.bool(forKey:"autoApp"); interval = d.integer(forKey:"interval")
         hideDependencies = d.bool(forKey:"hideDependencies"); logging = d.bool(forKey:"logging"); notifications = d.bool(forKey:"notifications")
+        operationNotificationTimeout = OperationNoticeCountdown(seconds:d.integer(forKey:"operationNotificationTimeout")).seconds
         greedy = d.bool(forKey:"greedy"); startupPage = d.string(forKey:"startupPage") ?? "Installed"; retention = d.integer(forKey:"retention")
         launchAtLogin = SMAppService.mainApp.status == .enabled
         page = Page(rawValue: startupPage) ?? .installed
@@ -144,6 +148,7 @@ struct Plan: Identifiable {
         for (key,value) in [("path",path),("proxy",proxy),("appearance",appearance),("startupPage",startupPage)] { defaults.set(value, forKey:key) }
         for (key,value) in [("menuBar",menuBar),("autoApp",autoApp),("hideDependencies",hideDependencies),("logging",logging),("notifications",notifications),("greedy",greedy)] { defaults.set(value, forKey:key) }
         defaults.set(interval,forKey:"interval"); defaults.set(retention,forKey:"retention")
+        defaults.set(operationNotificationTimeout,forKey:"operationNotificationTimeout")
         pruneLogs()
     }
     func applyAppearance() {
@@ -441,8 +446,15 @@ struct Plan: Identifiable {
             plan = try await cleanupReview([args],runner:runner)
         } catch { self.error = error.localizedDescription }
     }
+    func dismissOperationNotice(_ id: UUID) {
+        guard operationNoticeID == id, operationCanAutoDismiss, operationSuccess == true else { return }
+        operationCanAutoDismiss = false
+        operationSummary = ""; operationSuccess = nil; output = ""
+    }
     func report(_ command: [String], title: String) async {
-        guard !busy, plan == nil else { return }; busy = true; status = title; output = ""; operationSummary=title; operationSuccess=nil; defer { finishWork(); status = inventoryFailure ? "Inventory unavailable" : "Homebrew ready" }
+        guard !busy, plan == nil else { return }
+        operationCanAutoDismiss = false; operationNoticeID = UUID()
+        busy = true; status = title; output = ""; operationSummary=title; operationSuccess=nil; defer { finishWork(); status = inventoryFailure ? "Inventory unavailable" : "Homebrew ready" }
         do {
             let result = try await runner.run(command,allowed: ["Homebrew Doctor","Security findings"].contains(title) ? [0,1] : [0])
             output = result.stdout+"\n"+result.stderr
@@ -455,6 +467,7 @@ struct Plan: Identifiable {
     }
     func execute(_ p: Plan) async {
         guard !busy, plan == nil else { return }
+        operationCanAutoDismiss = false; operationNoticeID = UUID()
         busy = true; failedPlan=nil; cancelQueue = false; index = 0; output = ""; operationSuccess=nil; operationSummary=p.title; detailGeneration += 1; inspected=[]; detailErrors=[:]; detail=[:]; queue = p.commands.map { $0.prefix(1).joined(separator:" ")+" "+($0.last ?? "") }
         let r = runner
         if p.reviewedCleanup {
@@ -487,6 +500,9 @@ struct Plan: Identifiable {
             do { plan = try await cleanupReview(p.afterUninstall,runner:r) }
             catch { self.error = "Uninstall completed, but cleanup preview failed. No cleanup was run. "+error.localizedDescription }
         }
+        // Only fully completed mutating operations become timed notifications.
+        // Reports, retryable failures, refresh failures, and follow-up reviews remain inline.
+        operationCanAutoDismiss = completed && !cancelQueue && !inventoryFailure && plan == nil && error == nil
         finishWork()
         if plan == nil { await loadManagement(page) }
     }
