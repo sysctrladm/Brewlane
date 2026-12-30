@@ -1,3 +1,8 @@
+# Brewlane v0.1.18
+
+- Shorten the Cask outline by 8% vertically, retaining its existing width, stroke, divider and centered alignment at both icon sizes.
+- Increase the two Software Update text/button gaps by two points each, preserving typography, controls and margins.
+
 # Brewlane v0.1.16
 
 - Show the existing in-window update notification only after the startup check. Manual checks show a centered dialog only for an available update; current-version and error results remain inline in Settings. Keep package update scheduling unchanged.

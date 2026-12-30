@@ -126,10 +126,10 @@ import BrewlaneCore
             LaneToggle(title:"Automatically check for updates",value:$model.autoApp)
             Divider()
             // Use natural text heights here rather than the generic 32-point
-            // settings row. The smaller text-to-text gap balances font leading
-            // against the text-to-button gap, for roughly 8-point visible gaps.
-            VStack(alignment:.leading,spacing:Metrics.gap) {
-                VStack(alignment:.leading,spacing:6) {
+            // settings row. Add two points to each existing gap, retaining
+            // the optical compensation for differing text and button edges.
+            VStack(alignment:.leading,spacing:10) {
+                VStack(alignment:.leading,spacing:8) {
                     HStack(spacing:Metrics.gap) {
                         Text("Current version")
                         Spacer()

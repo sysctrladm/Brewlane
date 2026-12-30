@@ -1,4 +1,10 @@
-# Validation — Brewlane 0.1.16
+# Validation — Brewlane 0.1.18
+
+## v0.1.18
+
+- Baseline: delivered v0.1.16 with the packaging build fix applied.
+- Static validation and clean incremental patch application checked locally.
+- Native acceptance: compare cask and formula visible heights in both row and inspector at normal/Retina scale; verify the two Software Update gaps in both themes. The exact optical match remains unverified locally. No changes to package operations, update behavior or DMG packaging.
 
 ## v0.1.16 build repair
 

@@ -34,7 +34,8 @@ struct PackageMark: View {
                     Canvas { context, extent in
                         let lineWidth = extent.width * geometry.strokeFraction
                         let width = extent.width * geometry.widthFraction
-                        let height = extent.height * geometry.heightFraction
+                        // Optically shorten the rounded window without changing its width or stroke.
+                        let height = extent.height * geometry.heightFraction * 0.92
                         let bounds = CGRect(x:(extent.width-width)/2,y:(extent.height-height)/2,width:width,height:height)
                             .insetBy(dx:lineWidth/2,dy:lineWidth/2)
                         guard bounds.width > 0, bounds.height > 0 else { return }

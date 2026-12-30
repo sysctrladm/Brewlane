@@ -53,6 +53,7 @@ assert 'formulaIcon.hidden()' in app
 assert 'static let row = measure(size:Metrics.icon)' in app and 'static let inspector = measure(size:36)' in app
 assert 'widthFraction:CGFloat(right-left+1)/CGFloat(width)' in app
 assert 'heightFraction:CGFloat(inkHeight)/CGFloat(height)' in app
+assert 'let height = extent.height * geometry.heightFraction * 0.92' in app
 assert 'strokeFraction:stroke' in app
 assert 'let dividerY = bounds.minY + bounds.height * 0.25' in app
 assert 'context.stroke(outline,with:.color(.secondary)' in app
@@ -150,8 +151,8 @@ assert 'confirmation:String? = nil' in controls
 assert 'accessibilityValue(menuAccessibilityValue)' in controls
 # Software Update optical spacing and description-free Proxy section.
 software_update = settings.split('private var softwareUpdatePreferences:',1)[1].split('private var packageUpdatePreferences:',1)[0]
-assert 'VStack(alignment:.leading,spacing:Metrics.gap)' in software_update
-assert 'VStack(alignment:.leading,spacing:6)' in software_update
+assert 'VStack(alignment:.leading,spacing:10)' in software_update
+assert 'VStack(alignment:.leading,spacing:8)' in software_update
 assert 'setting("Current version")' not in software_update
 assert 'Text("Current version")' in software_update and 'Text(Model.version)' in software_update
 assert 'Text(model.appUpdateStatus)' in software_update
