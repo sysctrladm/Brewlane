@@ -140,10 +140,10 @@ assert 'LaneSegments(selection:$filter,options:[("All","All"),("Formulae","Formu
 # Homebrew-only confirmation remains inside the executable field/menu.
 settings = (root / 'Sources/Brewlane/Settings.swift').read_text()
 homebrew = settings.split('private var homebrewPage:',1)[1].split('LaneSection(title:"Proxy")',1)[0]
-assert 'Text("Homebrew executable").padding(.leading,4)' in homebrew
+assert 'Text("Homebrew executable").padding(.leading,2)' in homebrew
 assert 'Text("Detected")' not in homebrew
 assert 'let executableFound = !model.path.isEmpty && FileManager.default.isExecutableFile(atPath:model.path)' in homebrew
-assert 'confirmation:confirmation,items:model.paths.map' in homebrew
+assert 'confirmation:confirmation,horizontalPadding:Metrics.compactHorizontalPadding,items:model.paths.map' in homebrew
 assert 'if let confirmation {' in homebrew and 'Image(systemName:"checkmark.circle")' in homebrew
 assert 'Button("Browse")' in homebrew and 'Button("Browse…")' not in homebrew
 assert 'model.setPath(url.path)' in homebrew and 'model.setPath(path)' in homebrew
@@ -156,7 +156,13 @@ assert 'VStack(alignment:.leading,spacing:8)' in software_update
 assert 'setting("Current version")' not in software_update
 assert 'Text("Current version")' in software_update and 'Text(Model.version)' in software_update
 assert 'Text(model.appUpdateStatus)' in software_update
-assert 'Button("Check for Updates") { AppController.current?.requestManualAppUpdate() }.disabled(model.checkingApp)' in software_update
+assert 'Button("Check for Updates") { AppController.current?.requestManualAppUpdate() }' in software_update
+assert '.buttonStyle(LaneButtonStyle(horizontalPadding:Metrics.compactHorizontalPadding)).disabled(model.checkingApp)' in software_update
+assert 'static let compactHorizontalPadding: CGFloat = 8' in controls
+assert 'horizontalPadding:CGFloat = 10' in controls
+assert '.padding(.horizontal,Metrics.compactHorizontalPadding).frame(height:Metrics.control)' in homebrew
+assert '.padding(.horizontal,horizontalPadding).frame(height:Metrics.control)' in controls
+assert '}.font(.system(size:Metrics.font)).padding(.horizontal,horizontalPadding)' in controls
 proxy_section = settings.split('LaneSection(title:"Proxy")',1)[1].split('private var shortcutsPage:',1)[0]
 assert 'Use macOS static system proxy settings.' not in proxy_section
 assert 'Use inherited environment proxy settings.' not in proxy_section

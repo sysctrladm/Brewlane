@@ -1,3 +1,7 @@
+# Brewlane v0.1.20
+
+- Reduce horizontal insets in Check for Updates and the Homebrew executable field/menu from 10 to 8 points. Reduce the executable label leading inset from 4 to 2 points. Preserve control heights, vertical spacing, typography, border styles and behavior.
+
 # Brewlane v0.1.18
 
 - Shorten the Cask outline by 8% vertically, retaining its existing width, stroke, divider and centered alignment at both icon sizes.

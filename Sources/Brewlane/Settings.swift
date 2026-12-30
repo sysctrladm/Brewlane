@@ -137,7 +137,8 @@ import BrewlaneCore
                     }
                     Text(model.appUpdateStatus).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 }
-                Button("Check for Updates") { AppController.current?.requestManualAppUpdate() }.disabled(model.checkingApp)
+                Button("Check for Updates") { AppController.current?.requestManualAppUpdate() }
+                    .buttonStyle(LaneButtonStyle(horizontalPadding:Metrics.compactHorizontalPadding)).disabled(model.checkingApp)
             }.padding(.top,Metrics.gap)
         }
     }
@@ -170,10 +171,10 @@ import BrewlaneCore
         let confirmation = executableFound ? "Executable found at this path" : nil
         return VStack(alignment:.leading,spacing:Metrics.margin) {
             LaneSection(title:"Installation") {
-                Text("Homebrew executable").padding(.leading,4)
+                Text("Homebrew executable").padding(.leading,2)
                 HStack(spacing:Metrics.gap) {
                     if model.paths.count > 1 {
-                        LaneMenu(title:model.path.isEmpty ? "Not found" : model.path,fullWidth:true,confirmation:confirmation,items:model.paths.map { path in
+                        LaneMenu(title:model.path.isEmpty ? "Not found" : model.path,fullWidth:true,confirmation:confirmation,horizontalPadding:Metrics.compactHorizontalPadding,items:model.paths.map { path in
                             LaneMenuItem(path,selected:path == model.path) { model.setPath(path) }
                         }).disabled(model.busy).help(confirmation.map { model.path + "\n" + $0 } ?? model.path)
                     } else {
@@ -187,7 +188,7 @@ import BrewlaneCore
                                     .font(.system(size:13)).foregroundStyle(.secondary)
                                     .help(confirmation).accessibilityLabel(confirmation)
                             }
-                        }.padding(.horizontal,10).frame(height:Metrics.control)
+                        }.padding(.horizontal,Metrics.compactHorizontalPadding).frame(height:Metrics.control)
                             .frame(maxWidth:.infinity,alignment:.leading).modifier(LaneFrame())
                     }
                     Button("Browse") {

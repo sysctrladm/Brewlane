@@ -9,6 +9,7 @@ enum Metrics {
     static let margin: CGFloat = 16
     static let font: CGFloat = 13
     static let icon: CGFloat = 15
+    static let compactHorizontalPadding: CGFloat = 8
 }
 extension Color {
     private static func adaptive(_ light: CGFloat,_ dark: CGFloat) -> Color {
@@ -32,12 +33,13 @@ struct LaneFrame: ViewModifier {
 }
 struct LaneButtonStyle: ButtonStyle {
     var fullWidth = false
+    var horizontalPadding: CGFloat = 10
     @Environment(\.isEnabled) private var enabled
-    init(fullWidth:Bool = false) { self.fullWidth=fullWidth }
+    init(fullWidth:Bool = false,horizontalPadding:CGFloat = 10) { self.fullWidth=fullWidth; self.horizontalPadding=horizontalPadding }
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size:Metrics.font,weight:.medium))
             .foregroundStyle(Color.primary)
-            .padding(.horizontal,10).frame(height:Metrics.control)
+            .padding(.horizontal,horizontalPadding).frame(height:Metrics.control)
             .frame(maxWidth:fullWidth ? .infinity : nil)
             .modifier(LaneFrame(selected:configuration.isPressed))
             .opacity(enabled ? 1 : 0.45)
@@ -89,11 +91,12 @@ struct LaneField: View {
     var width: CGFloat? = nil
     var fullWidth = false
     let confirmation: String?
+    let horizontalPadding: CGFloat
     let items: [LaneMenuItem]
     @State private var expanded = false
     @Environment(\.isEnabled) private var enabled
-    init(title:String,width:CGFloat? = nil,fullWidth:Bool = false,confirmation:String? = nil,items:[LaneMenuItem]) {
-        self.title = title; self.width = width; self.fullWidth = fullWidth; self.confirmation = confirmation; self.items = items
+    init(title:String,width:CGFloat? = nil,fullWidth:Bool = false,confirmation:String? = nil,horizontalPadding:CGFloat = 10,items:[LaneMenuItem]) {
+        self.title = title; self.width = width; self.fullWidth = fullWidth; self.confirmation = confirmation; self.horizontalPadding = horizontalPadding; self.items = items
     }
     private var menuAccessibilityValue: String {
         let state = expanded ? "Expanded" : "Collapsed"
@@ -110,7 +113,7 @@ struct LaneField: View {
                         .help(confirmation).accessibilityHidden(true)
                 }
                 Image(systemName:"chevron.down").font(.system(size:10,weight:.medium))
-            }.font(.system(size:Metrics.font)).padding(.horizontal,10)
+            }.font(.system(size:Metrics.font)).padding(.horizontal,horizontalPadding)
                 .frame(height:Metrics.control).frame(width:width)
                 .frame(maxWidth:fullWidth ? .infinity : nil)
                 .modifier(LaneFrame())

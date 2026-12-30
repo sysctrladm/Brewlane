@@ -1,4 +1,10 @@
-# Validation — Brewlane 0.1.18
+# Validation — Brewlane 0.1.20
+
+## v0.1.20
+
+- Baseline: reconstructed v0.1.18 from the delivered source and incremental patches.
+- Static validation and clean incremental patch application checked locally.
+- Native acceptance: verify the compact Check for Updates button and Homebrew executable label/field/menu in both themes, including single and multiple paths, without changes to heights, vertical gaps or interactions. Native compilation and visual checks require macOS CI.
 
 ## v0.1.18
 
